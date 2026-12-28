@@ -16,7 +16,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 OUT = ROOT / "index.html"
-# 访客痕迹回传端点（如 Formspree / Web3Forms）。由环境变量提供，默认空=仅本地留存。
+# 访客痕迹：飞书公开表单（访客主动提交即写入站主 Base，无需暴露任何应用凭证）
+FEISHU_FORM_URL = "https://mcnm2ne8m42j.feishu.cn/share/base/shrcnEOEJAdZWvbNFXwjHjgz3ee"
+# 可选：若将来部署了受控中转服务，可用环境变量开启静默自动上报
 TRACE_ENDPOINT = os.environ.get("MEIAN_TRACE_ENDPOINT", "").strip()
 
 
@@ -39,9 +41,14 @@ def build_payload() -> dict:
     ex_obj = load("excerpts.json")
     monthly = load("monthly.json")
     meta = load("sync_meta.json")
-    books = books_obj["books"]
+    # 站主决定：个人导入的书籍（bookId 以 CB_ 开头，均为 secret=1）不进入公开站点
+    all_books = books_obj["books"]
+    all_excerpts = ex_obj["excerpts"]
+    books = [b for b in all_books if not str(b["bookId"]).startswith("CB_")]
     albums = books_obj["albums"]
-    excerpts = ex_obj["excerpts"]
+    excerpts = [x for x in all_excerpts if not str(x["bookId"]).startswith("CB_")]
+    excluded_books = len(all_books) - len(books)
+    excluded_excerpts = len(all_excerpts) - len(excerpts)
 
     ex_count: dict[str, int] = Counter(x["bookId"] for x in excerpts)
     total_seconds = sum(b.get("readingSeconds") or 0 for b in books)
@@ -136,11 +143,15 @@ def build_payload() -> dict:
 
     share = monthly.get("shareInfo") or {}
     stats = {s["stat"]: s["counts"] for s in monthly.get("readStat", [])}
+    # 本月读得最久 TOP5：排除个人导入文档（标题含 .pdf/.epub/.txt 等或不在公开书目中）
+    public_titles = {c["title"] for c in catalog}
+    def public_book_title(t: str) -> bool:
+        return t in public_titles and not re.search(r"\.(pdf|epub|txt|md|docx?)$", t, re.I)
     top_books = [{
         "title": x["title"], "author": x.get("author", ""),
         "duration": x.get("duration") or fmt_duration(x["readTime"]),
         "seconds": x["readTime"],
-    } for x in monthly.get("readLongest", [])[:5]]
+    } for x in monthly.get("readLongest", []) if public_book_title(x["title"])][:5]
 
     # 本月摘录精选：按当月日期取前若干条，优先来自本月读得最久的书
     month_ex = [x for x in ex_rows if x["date"].startswith(month_key)]
@@ -149,14 +160,17 @@ def build_payload() -> dict:
 
     return {
         "traceEndpoint": TRACE_ENDPOINT,
+        "feishuFormUrl": FEISHU_FORM_URL,
         "meta": {
             "generatedAt": meta["finishedAt"][:16].replace("T", " "),
-            "shelfTotal": books_obj["total"],
+            "shelfTotal": len(catalog),
             "totalDuration": fmt_duration(total_seconds),
             "totalSeconds": int(total_seconds),
             "totalExcerpts": total_excerpts,
             "chapterResolved": sum(1 for x in excerpts if x["chapterResolved"]),
             "monthKey": month_key,
+            "excludedBooks": excluded_books,
+            "excludedExcerpts": excluded_excerpts,
         },
         "catalog": catalog,
         "excerpts": ex_rows,
@@ -356,6 +370,10 @@ body.layout-h .visitor-line{grid-column:1;grid-row:4}
 .blank-area textarea{width:100%;min-height:120px;background-image:repeating-linear-gradient(transparent,transparent 29px,var(--line) 29px,var(--line) 30px);
   border:0;resize:vertical;font-family:var(--serif);font-size:14px;line-height:30px;color:var(--ink);outline:none}
 .btn-toggle{padding:6px 12px;font-size:11px}
+.btn-primary{background:var(--accent);color:#fff;border:.5px solid var(--accent)}
+.btn-primary:hover{background:#7a3024;color:#fff;border-color:#7a3024}
+.trace-link{color:var(--accent);text-decoration:none;border-bottom:.5px solid var(--accent)}
+.trace-link:hover{opacity:.8}
 /* 03 在读催读台：书脊 + 纸页 + 翻页动效 + 小纸条 */
 .reading-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:24px 28px}
 .book-page{display:grid;grid-template-columns:44px 1fr;background:rgba(255,253,248,.56);
@@ -490,8 +508,8 @@ function pushTrace(type, bookId, extra){
 function renderTracePanel(){
   const list = LS.get(TRACE_KEY, []);
   $('#trace-status').textContent = D.traceEndpoint
-    ? '回传已开启：互动将自动发送至站主登记的接收端点。'
-    : '当前未配置回传端点：痕迹仅保存在本机浏览器，可用下方「导出 JSON」或「复制文本」交给站主。';
+    ? '自动回传已开启：互动将实时发送至站主登记的接收端点。'
+    : '访客互动先记在本机浏览器；点下方「寄到站主的飞书」，会自动复制汇总并打开飞书表单，粘贴提交即写入站主多维表格。';
   const cnt = {};
   for(const r of list) cnt[r.type] = (cnt[r.type]||0)+1;
   $('#trace-summary').innerHTML = [
@@ -515,7 +533,7 @@ function renderDashboard(){
   $('#m-duration').textContent = M.totalDuration;
   $('#m-days').textContent = Y.readDays;
   $('#m-excerpts').textContent = M.totalExcerpts;
-  $('#m-sub').textContent = `截至 ${M.generatedAt} · ${M.chapterResolved}/${M.totalExcerpts} 条摘录带章节坐标 · 全部数字来自微信读书接口`;
+  $('#m-sub').textContent = `截至 ${M.generatedAt} · ${M.chapterResolved}/${M.totalExcerpts} 条摘录带章节坐标 · 公开范围已排除 ${M.excludedBooks} 本个人导入文档及其 ${M.excludedExcerpts} 条摘录 · 数字来自微信读书接口`;
 
   // 日历矩阵
   const first = Y.days[0].date;
@@ -637,6 +655,12 @@ function restoreNotes(scope){
 document.addEventListener('input', e=>{
   if(e.target.matches('textarea[data-note]')) localStorage.setItem('weread-visitor-'+e.target.dataset.note, e.target.value);
   if(e.target.id === 'my-reading') localStorage.setItem('weread-monthly-'+D.monthly.month, e.target.value);
+});
+document.addEventListener('change', e=>{
+  if(e.target.matches('textarea[data-note]')){
+    const v = e.target.value.trim();
+    if(v) pushTrace('margin', '', {excerptId:e.target.dataset.note, text:v.slice(0,140)});
+  }
 });
 
 /* ---------- 事件绑定 ---------- */
@@ -766,6 +790,8 @@ $('#reading').addEventListener('click', e=>{
     slips.push({id: String(Date.now()), text: txt, date: now.toISOString().slice(0,10),
       time: now.toTimeString().slice(0,5)});
     LS.set('weread-slips-'+id, slips); pushTrace('slip', id, {text:txt.slice(0,140)}); renderReading();
+    const smsg = $('#fm-'+id);
+    if(smsg) smsg.textContent = '纸条已夹好 · 想让站主看到，可到页脚「寄到站主的飞书」';
   }else if(act==='slip-del'){
     const slips = getSlips(id).filter(s=>s.id!==btn.dataset.sid);
     LS.set('weread-slips-'+id, slips); renderReading();
@@ -877,6 +903,36 @@ $('#shelf').addEventListener('click', e=>{
     flipBook(id, true);
   }
 });
+function traceSummaryText(){
+  const list = LS.get(TRACE_KEY, []);
+  const cnt = {}; for(const r of list) cnt[r.type] = (cnt[r.type]||0)+1;
+  const lines = [
+    '【梅庵读记 · 访客痕迹】',
+    `互动汇总：翻页 ${cnt.flip||0} 次 / 纸条 ${cnt.slip||0} 张 / 带走摘录 ${cnt.take||0} 次 / 批注 ${cnt.margin||0} 条`,
+    `时间范围：${list.length ? list[0].t.replace('T',' ').slice(0,19)+' ~ '+list[list.length-1].t.replace('T',' ').slice(0,19) : '暂无'}`,
+    '明细：'
+  ];
+  for(const r of list.slice(-30)){
+    lines.push(`- ${r.t.replace('T',' ').slice(0,19)} | ${TYPE_LABEL[r.type]||r.type}${r.book?' | 《'+r.book+'》':''}${r.text ? ' | '+String(r.text).slice(0,160) : ''}`);
+  }
+  return lines.join('\n');
+}
+function copyTextSync(txt){
+  try{
+    const ta = document.createElement('textarea');
+    ta.value = txt; ta.style.position='fixed'; ta.style.opacity='0';
+    document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+    return true;
+  }catch(e){ return false; }
+}
+$('#trace-feishu').addEventListener('click', ()=>{
+  const txt = traceSummaryText();
+  const ok = copyTextSync(txt) || (navigator.clipboard && navigator.clipboard.writeText ? (navigator.clipboard.writeText(txt).catch(()=>{}), true) : false);
+  if(D.feishuFormUrl) window.open(D.feishuFormUrl, '_blank', 'noopener');
+  $('#trace-status').textContent = ok
+    ? '已打开飞书表单并复制痕迹汇总：在「想留点什么？」里粘贴后提交，即写入站主飞书。'
+    : '已打开飞书表单；自动复制受限，请点「复制文本」后粘贴提交。';
+});
 $('#trace-export').addEventListener('click', ()=>{
   const blob = new Blob([JSON.stringify(LS.get(TRACE_KEY, []), null, 2)], {type:'application/json'});
   const url = URL.createObjectURL(blob), a = document.createElement('a');
@@ -967,7 +1023,7 @@ def build_html(data: dict) -> str:
   <div class="sec-bar"><div class="eyebrow">03 / READING NOW · 在读催读台</div>
     <button class="sec-toggle" type="button" aria-expanded="true"><span class="chev"></span><span class="lbl">收起</span></button></div>
   <h2>还没读完的书，来访者可以翻一翻</h2>
-  <p class="lead">每翻一次，随机展开书里的一段原文；也可以夹一张小纸条，或挑一句摘录生成书卷图片带走。互动会记入「访客痕迹」供站主查看，不会改动阅读统计。</p>
+  <p class="lead">每翻一次，随机展开书里的一段原文；也可以夹一张小纸条，或挑一句摘录生成书卷图片带走。互动先留在本机「访客痕迹」，点「寄到站主的飞书」才会提交给站主，不会改动阅读统计。</p>
   <div class="toolbar">
     <span class="num" style="font-size:11px;color:var(--ink-faint)" id="reading-count"></span>
     <input type="search" id="r-q" placeholder="搜在读书名 / 作者" style="margin-left:auto">
@@ -980,7 +1036,7 @@ def build_html(data: dict) -> str:
   <div class="sec-bar"><div class="eyebrow">04 / MANUSCRIPT · 摘录流</div>
     <button class="sec-toggle" type="button" aria-expanded="true"><span class="chev"></span><span class="lbl">收起</span></button></div>
   <h2>划线与坐标</h2>
-  <p class="lead">只保留原文、章节位置与日期，不替你解释。每张卡片下方那道虚线，是留给来访者的批注位——批注只保存在本机浏览器，不上传。</p>
+  <p class="lead">只保留原文、章节位置与日期，不替你解释。每张卡片下方那道虚线，是留给来访者的批注位——批注默认只保存在本机浏览器，只有主动点「寄到站主的飞书」才会提交。</p>
   <div class="toolbar">
     <input type="search" id="e-q" placeholder="搜摘录原文 / 书名">
     <select id="e-book"><option value="">全部书目</option></select>
@@ -996,7 +1052,7 @@ def build_html(data: dict) -> str:
   <div class="sec-bar"><div class="eyebrow">05 / MONTHLY COLUMN · {html.escape(y['month'])}</div>
     <button class="sec-toggle" type="button" aria-expanded="true"><span class="chev"></span><span class="lbl">收起</span></button></div>
   <h2>当月阅读情况与分析</h2>
-  <p class="lead">统计数字与摘录精选来自当月接口；主题观察由助手起草、待作者审定，网站不替读者下结论。</p>
+  <p class="lead">统计数字与摘录精选来自当月接口；月度读数为接口原始汇总（无法按单本剥离导入文档的当日时长），书架、在读台、摘录流与本月 TOP5 已排除个人导入文档；主题观察由助手起草、待作者审定，网站不替读者下结论。</p>
   <div class="monthly-layout">
     <div>
       <div class="panel-head"><h3>本月读数</h3><span class="note">{html.escape(y['month'])}</span></div>
@@ -1037,13 +1093,15 @@ def build_html(data: dict) -> str:
     <button class="sec-toggle" type="button" aria-expanded="false"><span class="chev"></span><span class="lbl">展开</span></button></div>
   <div class="trace-panel">
     <h2>来访者留下的痕迹</h2>
-    <p class="lead" style="margin-bottom:12px">翻页、纸条、带走摘录都会记在这里，可按时间导出给站主。未接入回传服务时，记录只保存在当前浏览器；接入后互动发生即自动上报。</p>
+    <p class="lead" style="margin-bottom:12px">翻页、纸条、带走摘录都会按时间记在这里。站主的数据通道是飞书：点「寄到站主的飞书」，汇总内容会自动复制并打开飞书表单，粘贴提交后直接进入站主的访客痕迹表。</p>
     <div class="num" id="trace-status" style="font-size:11px;color:var(--ink-soft);margin-bottom:14px"></div>
     <div class="metrics" style="grid-template-columns:repeat(3,1fr)" id="trace-summary"></div>
     <ul class="trace-list" id="trace-list"></ul>
     <div class="row">
+      <button class="btn btn-primary" id="trace-feishu" type="button">寄到站主的飞书 ↗</button>
       <button class="btn btn-toggle" id="trace-export" type="button">导出 JSON</button>
       <button class="btn btn-toggle" id="trace-copy" type="button">复制文本</button>
+      <a class="trace-link" style="font-size:11px" href="{FEISHU_FORM_URL}" target="_blank" rel="noopener">直接打开飞书表单</a>
       <span class="num" style="font-size:10px;color:var(--ink-faint);margin-left:auto">不采集身份信息 · 不含阅读统计</span>
     </div>
   </div>
@@ -1064,7 +1122,7 @@ def build_html(data: dict) -> str:
     </div>
   </div>
 </div>
-<footer><div class="wrap">梅庵读记 · 唯一数据源来自微信读书同步 · 生成时间 {html.escape(data['meta']['generatedAt'])} · 全部条目按作者设定公开　<a href="#trace-view">访客痕迹（站主）</a></div></footer>
+<footer><div class="wrap">梅庵读记 · 唯一数据源来自微信读书同步 · 生成时间 {html.escape(data['meta']['generatedAt'])} · 公开范围已排除 {data['meta']['excludedBooks']} 本个人导入文档及 {data['meta']['excludedExcerpts']} 条摘录　<a href="#trace-view">访客痕迹 / 给站主留痕</a>　<a class="trace-link" href="{FEISHU_FORM_URL}" target="_blank" rel="noopener">飞书留言 ↗</a></div></footer>
 <script>window.__READING_DATA__ = {payload};</script>
 <script>{JS}</script>
 </body>
