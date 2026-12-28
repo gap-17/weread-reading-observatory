@@ -15,7 +15,17 @@ DevTools Protocol 做真实视口模拟（headless 的 --window-size 在 Windows
 6. 带走一句：原生 dialog 焦点圈定、选项为 button + aria-pressed、
    预览是 1080px 宽 PNG 的 <img>（不是假长按的 canvas）、Esc 关闭后焦点归还；
 7. 站内留言弹层：自动聚焦输入框、预览包含留言与本机痕迹、复制结果如实反馈；
-8. 摘录出处按钮可打开对应书目抽屉。
+8. 摘录出处按钮可打开对应书目抽屉；
+9. 手机吸顶头压成一行（≤64px），锚点不被导航遮挡；
+10. 日历日期格为可点按钮，点选后显示当天阅读明细，未到日期禁用；
+11. 看板分类柱条（父分类）跳到书架并按子分类命中；状态柱条按状态筛选；
+12. 书架空状态可一键清除筛选；搜索防抖 + IME 合成阶段不重渲染；到底显示「已全部显示」；
+13. 摘录流书目筛选用可搜索 input + datalist（不再是巨型下拉），按书名筛选生效；
+14. 摘录分享按钮给出诚实反馈；自动翻页不计数、真实翻页计数且文案写「你在本机」；
+15. 空纸条不静默失败、取下纸条可撤销；
+16. 回到顶部按钮出现并可回顶，焦点交给品牌链接；
+17. #ex=<id> 深链打开带走一句并选中该条，关闭后清理 hash。
+18. 全程 390px 无横向溢出；按需资产地址带 ?v= 内容指纹。
 
 构建后由 publish.py 调用；校验失败即中止发布。
 """
@@ -145,10 +155,20 @@ def shot(c: CDP, path: Path) -> None:
 
 OVERFLOW_JS = """(() => {
   const w = window.innerWidth;
+  const clipped = e => {
+    let p = e.parentElement;
+    while(p && p !== document.body){
+      const cs = getComputedStyle(p);
+      if(cs.overflowX !== 'visible') return true;
+      p = p.parentElement;
+    }
+    return false;
+  };
   return [...document.querySelectorAll('body *')]
     .filter(e => { const r = e.getBoundingClientRect();
       return r.width > 0 && (r.right > w + 1 || r.left < -1)
-        && getComputedStyle(e).position !== 'fixed' && getComputedStyle(e).position !== 'absolute'; })
+        && getComputedStyle(e).position !== 'fixed' && getComputedStyle(e).position !== 'absolute'
+        && !clipped(e); })
     .slice(0, 12).map(e => e.tagName + (e.id ? '#' + e.id : '.') + (e.className || '') +
       ' right=' + Math.round(e.getBoundingClientRect().right));
 })()"""
@@ -390,6 +410,206 @@ def main() -> None:
             ev(c, "document.getElementById('bd-close').click()")
             wait_val(c, "document.getElementById('book-drawer').open", lambda v: v is False)
 
+            # 9) P1：手机吸顶头压成一行 + 锚点不被遮挡
+            ev(c, "window.scrollTo({top: 0, behavior: 'instant'})")
+            time.sleep(0.4)
+            header_info = ev(c, """(() => {
+              const h = document.querySelector('header').getBoundingClientRect();
+              const nav = document.querySelector('header nav');
+              return { height: Math.round(h.height), navScrolls: nav.scrollWidth > nav.clientWidth,
+                       navTag: nav.tagName };
+            })()""")
+            check(header_info["height"] <= 64, f"手机端吸顶头过高: {header_info['height']}px")
+            ev(c, "document.querySelector('header nav a[href=\\\"#shelf-view\\\"]').click()")
+            wait_val(c, "Math.round(document.querySelector('#shelf-view').getBoundingClientRect().top)", lambda v: v <= 110, tries=80)
+            time.sleep(0.3)
+            anchor = ev(c, """(() => {
+              const hb = Math.round(document.querySelector('header').getBoundingClientRect().bottom);
+              const sb = Math.round(document.querySelector('#shelf-view .sec-bar').getBoundingClientRect().top);
+              return { headerBottom: hb, secBarTop: sb, hidden: Math.max(0, hb - sb) };
+            })()""")
+            check(anchor["hidden"] <= 2, f"锚点被吸顶导航遮挡: {anchor}")
+
+            # 10) P1：可点日历 → 选中某天显示阅读明细
+            ev(c, "window.scrollTo({top: document.getElementById('dashboard').offsetTop, behavior: 'instant'})")
+            time.sleep(0.3)
+            cal = ev(c, """(() => {
+              const cell = document.querySelector('#calendar .cal-cell .m')?.closest('button');
+              if(!cell) return { found: false };
+              cell.click();
+              return { found: true, pressed: cell.getAttribute('aria-pressed'),
+                       detail: document.getElementById('cal-detail').textContent,
+                       buttons: document.querySelectorAll('#calendar button.cal-cell').length,
+                       disabled: document.querySelectorAll('#calendar button.cal-cell[disabled]').length };
+            })()""")
+            check(cal["found"] and cal["buttons"] >= 27, f"日历日期格不是可点按钮: {cal}")
+            check(cal["pressed"] == "true", f"日历点选后无选中态: {cal}")
+            check("阅读" in cal["detail"] and ("m" in cal["detail"]), f"日历明细未显示当天时长: {cal['detail']}")
+            check(cal["disabled"] >= 1, "未到日期应禁用（不假装有数据）")
+
+            # 11) P1：看板分类柱条 → 跳到书架并按父分类筛选（文学 → 文学-古代诗词等）
+            ev(c, "document.querySelector('#cat-bars .bar-btn[data-shelf-cat=\\\"文学\\\"]').click()")
+            wait_val(c, "document.getElementById('f-cat').value", lambda v: v == "文学", tries=80)
+            wait_val(c, "document.querySelectorAll('#shelf .card-open').length", lambda v: v == 24, tries=60)
+            wait_val(c, "Math.round(document.querySelector('#shelf-view').getBoundingClientRect().top)", lambda v: v <= 110, tries=80)
+            cat_filter = ev(c, """(() => ({
+              cat: document.getElementById('f-cat').value,
+              count: document.getElementById('shelf-count').textContent,
+              cards: document.querySelectorAll('#shelf .card-open').length,
+              toast: document.getElementById('toast').textContent,
+              top: Math.round(document.querySelector('#shelf-view').getBoundingClientRect().top),
+            }))()""")
+            check(" / 79 条" in cat_filter["count"], f"父分类筛选结果不符: {cat_filter}")
+            check(cat_filter["top"] <= 110, f"柱条点击后未滚到书架: {cat_filter['top']}")
+
+            # 12) P1：状态柱条 → 书架按状态筛选；再用无效搜索进空状态 → 一键清除筛选
+            ev(c, "window.scrollTo({top: 0, behavior: 'instant'})")
+            time.sleep(0.2)
+            ev(c, "document.querySelector('#state-bars .bar-btn[data-shelf-state=\\\"读完\\\"]').click()")
+            wait_val(c, "document.getElementById('f-st').value", lambda v: v == "读完", tries=60)
+            state_count = ev(c, "document.getElementById('shelf-count').textContent")
+            check("显示" in state_count and " / 169 条" not in state_count, f"状态筛选未生效: {state_count}")
+            ev(c, "(() => { const el = document.getElementById('f-q'); el.value = '不存在的书名zzz'; el.dispatchEvent(new Event('input', {bubbles: true})); return true; })()")
+            wait_val(c, "!!document.querySelector('#shelf .empty [data-reset=\\\"shelf\\\"]')", lambda v: v is True, tries=60)
+            ev(c, "document.querySelector('#shelf [data-reset=\\\"shelf\\\"]').click()")
+            wait_val(c, "document.querySelectorAll('#shelf .card-open').length", lambda v: v == 24, tries=60)
+            reset_shelf = ev(c, """(() => ({
+              q: document.getElementById('f-q').value, cat: document.getElementById('f-cat').value,
+              st: document.getElementById('f-st').value, count: document.getElementById('shelf-count').textContent,
+            }))()""")
+            check(reset_shelf["q"] == "" and reset_shelf["cat"] == "" and reset_shelf["st"] == "" and "/ 169 条" in reset_shelf["count"],
+                  f"空状态清除筛选未恢复全部: {reset_shelf}")
+
+            # 13) P1：搜索防抖 + 中文输入法合成阶段不重渲染；少量结果时显示「已全部显示」
+            ev(c, "(() => { const el = document.getElementById('f-q'); el.value = '历史';"
+                  " el.dispatchEvent(new CompositionEvent('compositionstart', {bubbles: true}));"
+                  " el.dispatchEvent(new InputEvent('input', {bubbles: true, isComposing: true, data: '历史'})); return true; })()")
+            time.sleep(0.45)
+            ime_cards = ev(c, "document.querySelectorAll('#shelf .card-open').length")
+            check(ime_cards == 24, f"输入法拼字阶段不应触发重渲染: cards={ime_cards}")
+            ev(c, "(() => { const el = document.getElementById('f-q');"
+                  " el.dispatchEvent(new CompositionEvent('compositionend', {bubbles: true, data: '历史'})); return true; })()")
+            wait_val(c, "document.querySelectorAll('#shelf .card-open').length", lambda v: v < 24, tries=60)
+            ev(c, "(() => { const el = document.getElementById('f-q'); el.value = '呼兰河传'; el.dispatchEvent(new Event('input', {bubbles: true})); return true; })()")
+            wait_val(c, "document.querySelectorAll('#shelf .card-open').length", lambda v: 1 <= v <= 4, tries=60)
+            time.sleep(0.3)
+            end_tip = ev(c, """(() => ({
+              more: getComputedStyle(document.getElementById('s-more')).display,
+              endHidden: document.getElementById('s-end').hidden,
+              endText: document.getElementById('s-end').textContent,
+            }))()""")
+            check(end_tip["more"] == "none" and end_tip["endHidden"] is False and "已全部显示" in end_tip["endText"],
+                  f"结果到底时未显示「已全部显示」: {end_tip}")
+            ev(c, "(() => { const el = document.getElementById('f-q'); el.value = ''; el.dispatchEvent(new Event('input', {bubbles: true})); return true; })()")
+            wait_val(c, "document.querySelectorAll('#shelf .card-open').length", lambda v: v == 24, tries=60)
+
+            # 14) P1：摘录流书目筛选改为可搜索 input + datalist；空状态可清除；分享这一句
+            ev(c, "window.scrollTo({top: document.getElementById('excerpt-view').offsetTop, behavior: 'instant'})")
+            time.sleep(0.4)
+            book_ui = ev(c, """(() => ({
+              tag: document.getElementById('e-book').tagName,
+              listTag: document.getElementById('e-book-list').tagName,
+              options: document.querySelectorAll('#e-book-list option').length,
+              excerptsUrl: window.__READING_DATA__.excerptsUrl,
+            }))()""")
+            check(book_ui["tag"] == "INPUT" and book_ui["listTag"] == "DATALIST" and book_ui["options"] > 100,
+                  f"书目筛选未改为可搜索 input + datalist: {book_ui}")
+            check("?v=" in book_ui["excerptsUrl"], f"按需资产地址缺少版本指纹: {book_ui['excerptsUrl']}")
+            ev(c, "(() => { const el = document.getElementById('e-book'); el.value = '不存在的书名zzz'; el.dispatchEvent(new Event('input', {bubbles: true})); return true; })()")
+            wait_val(c, "!!document.querySelector('#excerpts .empty [data-reset=\\\"excerpts\\\"]')", lambda v: v is True, tries=60)
+            ev(c, "document.querySelector('#excerpts [data-reset=\\\"excerpts\\\"]').click()")
+            wait_val(c, "document.getElementById('e-count').textContent", lambda v: isinstance(v, str) and "2559" in v, tries=60)
+            year_reset = ev(c, "document.querySelector('#e-year .year-chip[data-year=\\\"\\\"]').getAttribute('aria-pressed')")
+            check(year_reset == "true", "摘录空状态清除后年份书脊未回到「全部」")
+            first_book = ev(c, "document.querySelector('#e-book-list option').value")
+            ev(c, f"(() => {{ const el = document.getElementById('e-book'); el.value = {json.dumps(first_book)}; el.dispatchEvent(new Event('input', {{bubbles: true}})); return true; }})()")
+            wait_val(c, "document.getElementById('e-count').textContent", lambda v: isinstance(v, str) and "2559" not in v, tries=60)
+            book_filter = ev(c, """(() => ({
+              count: document.getElementById('e-count').textContent,
+              srcs: [...document.querySelectorAll('#excerpts .src-btn')].slice(0,3).map(x=>x.textContent),
+            }))()""")
+            nums = book_filter["count"].replace("显示", "").replace("条", "").split("/")
+            total = int(nums[1].strip())
+            check(total > 0, f"按书名筛选无结果: {book_filter}")
+            check(all(first_book[:6] in s for s in book_filter["srcs"]), f"书目筛选结果混入其他书: {book_filter}")
+            ev(c, "(() => { const el = document.getElementById('e-book'); el.value = ''; el.dispatchEvent(new Event('input', {bubbles: true})); return true; })()")
+            wait_val(c, "document.getElementById('e-count').textContent", lambda v: isinstance(v, str) and "2559" in v, tries=60)
+            ev(c, "document.querySelector('#excerpts .ex-share-btn').click()")
+            share_toast = wait_val(c, "(() => { const t = document.getElementById('toast'); return t.classList.contains('show') ? t.textContent : ''; })()",
+                                   lambda v: isinstance(v, str) and len(v) > 0, tries=60)
+            check("链接" in share_toast or "分享" in share_toast, f"分享这一句无诚实反馈: {share_toast}")
+
+            # 15) P1：自动翻页不计入访客翻页数，真实点「翻一翻」才 +1，且文案写「你在本机」
+            ev(c, "window.scrollTo({top: document.getElementById('reading-view').offsetTop, behavior: 'instant'})")
+            time.sleep(0.4)
+            rid = ev(c, "document.querySelector('#reading .book-page').id.slice(2)")
+            cnt_js = f"(() => {{ try {{ return (JSON.parse(localStorage.getItem('weread-flip-' + {json.dumps(rid)}) || '{{}}').count) || 0; }} catch(e) {{ return 0; }} }})()"
+            before_count = ev(c, cnt_js)
+            ev(c, f"document.querySelector('#r-{rid} .book-title-btn').click()")
+            wait_val(c, "document.getElementById('book-drawer').open", lambda v: v is True)
+            time.sleep(0.3)
+            ev(c, "document.querySelector('#book-drawer [data-bd-act=\\\"goto\\\"]').click()")
+            wait_val(c, f"document.getElementById('fm-{rid}').textContent", lambda v: isinstance(v, str) and len(v.strip()) > 0, tries=80)
+            after_auto = ev(c, cnt_js)
+            check(after_auto == before_count, f"自动翻页不应计入翻页数: {before_count} -> {after_auto}")
+            check("来访者" not in ev(c, f"document.getElementById('fc-{rid}').textContent"), "翻页计数仍写作「来访者」")
+            ev(c, f"document.querySelector('#r-{rid} .act[data-act=\\\"flip\\\"]').click()")
+            wait_val(c, cnt_js, lambda v: v == before_count + 1, tries=80)
+            fc_text = ev(c, f"document.getElementById('fc-{rid}').textContent")
+            check("你在本机已翻开" in fc_text, f"翻页计数文案不诚实: {fc_text}")
+
+            # 16) P1：空纸条不静默失败；删除纸条可撤销
+            ev(c, f"document.querySelector('#r-{rid} .act[data-act=\\\"slip\\\"]').click()")
+            wait_val(c, f"document.getElementById('sf-{rid}').classList.contains('open')", lambda v: v is True)
+            ev(c, f"document.querySelector('#sf-{rid} [data-act=\\\"slip-save\\\"]').click()")
+            empty_msg = ev(c, f"document.getElementById('fm-{rid}').textContent")
+            check("还没有写字" in empty_msg, f"空纸条提交未给出提示: {empty_msg}")
+            ev(c, f"(() => {{ const ta = document.querySelector('#sf-{rid} textarea'); ta.value = '测试纸条：这一页很安静'; ta.dispatchEvent(new Event('input', {{bubbles: true}})); return true; }})()")
+            ev(c, f"document.querySelector('#sf-{rid} [data-act=\\\"slip-save\\\"]').click()")
+            wait_val(c, f"document.querySelectorAll('#sl-{rid} .slip').length", lambda v: v == 1, tries=60)
+            ev(c, f"document.querySelector('#sl-{rid} [data-act=\\\"slip-del\\\"]').click()")
+            wait_val(c, f"document.querySelectorAll('#sl-{rid} .slip').length", lambda v: v == 0, tries=60)
+            undo_toast = ev(c, "(() => { const b = document.querySelector('#toast .toast-action'); return b ? b.textContent : ''; })()")
+            check(undo_toast == "撤销", f"取下纸条后没有撤销入口: {undo_toast!r}")
+            ev(c, "document.querySelector('#toast .toast-action').click()")
+            wait_val(c, f"document.querySelectorAll('#sl-{rid} .slip').length", lambda v: v == 1, tries=60)
+            ev(c, f"document.querySelector('#sl-{rid} [data-act=\\\"slip-del\\\"]').click()")
+            wait_val(c, f"document.querySelectorAll('#sl-{rid} .slip').length", lambda v: v == 0, tries=60)
+
+            # 17) P1：一屏后出现回到顶部，点击回顶并把焦点交给品牌链接
+            ev(c, "window.scrollTo({top: document.getElementById('excerpt-view').offsetTop, behavior: 'instant'})")
+            time.sleep(0.5)
+            check(ev(c, "document.getElementById('to-top').classList.contains('show')") is True, "滚动一屏后未出现回到顶部按钮")
+            ev(c, "document.getElementById('to-top').click()")
+            wait_val(c, "window.scrollY", lambda v: v <= 4, tries=100)
+            time.sleep(0.2)
+            top_focus = ev(c, "({ cls: (document.activeElement.className || '').toString(), y: Math.round(window.scrollY) })")
+            check(top_focus["y"] <= 4 and "brand" in top_focus["cls"], f"回到顶部后焦点未回到品牌链接: {top_focus}")
+
+            # 18) P1：摘录深链 #ex=<id> 打开带走一句并选中该条，关闭后清理 hash
+            ev(c, "window.scrollTo({top: document.getElementById('excerpt-view').offsetTop, behavior: 'instant'})")
+            time.sleep(0.3)
+            share_id = ev(c, "document.querySelector('#excerpts .ex-share-btn').dataset.shareEx")
+            share_txt = ev(c, "document.querySelector('#excerpts .excerpt blockquote').textContent.trim()")
+            ev(c, f"(() => {{ location.hash = '#ex=' + encodeURIComponent({json.dumps(share_id)}); return true; }})()")
+            wait_val(c, "document.getElementById('ex-modal').open", lambda v: v is True, tries=80)
+            time.sleep(0.4)
+            deep = ev(c, """(() => {
+              const sel = document.querySelector('#ex-pick-list .pick-item[aria-pressed="true"] .p-txt');
+              return { text: sel ? sel.textContent.trim() : '', open: document.getElementById('ex-modal').open,
+                       linkBtn: !!document.getElementById('ex-link') };
+            })()""")
+            check(deep["text"] == share_txt, f"#ex 深链未选中对应摘录: {deep['text'][:40]!r} != {share_txt[:40]!r}")
+            check(deep["linkBtn"], "带走一句缺少「复制这一句的链接」按钮")
+            press_escape(c)
+            wait_val(c, "document.getElementById('ex-modal').open", lambda v: v is False)
+            time.sleep(0.3)
+            check("#ex=" not in ev(c, "location.hash"), "关闭带走一句后未清理 #ex= hash")
+
+            # 19) 全流程结束仍在 390px 内无横向溢出
+            final_overflow = ev(c, OVERFLOW_JS)
+            check(not final_overflow, f"交互结束后出现横向溢出: {final_overflow}")
+
             time.sleep(0.3)
             shot(c, OUT)
 
@@ -416,6 +636,20 @@ def main() -> None:
                 "noteFocus": note1,
                 "noteCopyStatus": note_status,
                 "excerptSrcOpensDrawer": drawer_title,
+                "mobileHeaderHeight": header_info["height"],
+                "anchorHiddenPx": anchor["hidden"],
+                "calendarDetail": cal["detail"].strip(),
+                "shelfCatFilter": cat_filter["count"],
+                "shelfReset": reset_shelf["count"],
+                "imeGuard": ime_cards == 24,
+                "shelfEndTip": end_tip["endText"],
+                "bookFilter": book_filter["count"],
+                "shareToast": share_toast,
+                "flipAutoUncounted": after_auto == before_count,
+                "slipUndo": undo_toast,
+                "excerptDeepLink": deep["text"][:24],
+                "toTopFocus": top_focus,
+                "excerptsUrl": book_ui["excerptsUrl"],
                 "screenshot": str(OUT),
             }
             print(json.dumps(summary, ensure_ascii=False, indent=2))
