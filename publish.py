@@ -32,6 +32,20 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+FORBIDDEN_PREFIXES = ("data/_", ".workbuddy/", "data/feishu_base.json")
+
+
+def guard_tracked_files() -> None:
+    """发布前拦截内部日志、临时脚本与凭证文件，避免被公开仓库收录。"""
+    files = run(["git", "ls-files"]).stdout.splitlines()
+    bad = [f for f in files if f.startswith(FORBIDDEN_PREFIXES)]
+    if bad:
+        raise RuntimeError(
+            f"检测到不应发布的内部/临时文件，已阻止发布: {bad}。"
+            "请先 git rm --cached 并确认 .gitignore 已覆盖。"
+        )
+
+
 def local_commit(message: str) -> str:
     status = run(["git", "status", "--porcelain"]).stdout.strip()
     if not status:
@@ -68,6 +82,7 @@ def main() -> None:
     parser.add_argument("--no-wait", action="store_true", help="不等待线上构建完成（不推荐）")
     args = parser.parse_args()
 
+    guard_tracked_files()
     if not args.skip_build:
         print("1/4 构建页面（含 DOM id 自检）...", flush=True)
         print(run([sys.executable, str(ROOT / "build_site.py")]).stdout.strip(), flush=True)
