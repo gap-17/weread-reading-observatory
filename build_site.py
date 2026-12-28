@@ -316,6 +316,67 @@ body.layout-h .visitor-line{grid-column:1;grid-row:4}
 .blank-area textarea{width:100%;min-height:120px;background-image:repeating-linear-gradient(transparent,transparent 29px,var(--line) 29px,var(--line) 30px);
   border:0;resize:vertical;font-family:var(--serif);font-size:14px;line-height:30px;color:var(--ink);outline:none}
 .btn-toggle{padding:6px 12px;font-size:11px}
+/* 03 在读催读台：书脊 + 纸页 + 翻页动效 + 小纸条 */
+.reading-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:24px 28px}
+.book-page{display:grid;grid-template-columns:44px 1fr;background:rgba(255,253,248,.56);
+  border:.5px solid var(--line-strong);box-shadow:2px 3px 0 rgba(38,34,28,.05),inset 0 0 28px rgba(214,201,178,.14);
+  position:relative;min-height:214px;perspective:1200px}
+.book-spine{border-right:.5px solid var(--line-strong);background:linear-gradient(90deg,rgba(38,34,28,.07),rgba(255,253,248,.35));
+  display:flex;align-items:center;justify-content:center;padding:10px 0;position:relative}
+.book-spine::after{content:"";position:absolute;top:14px;bottom:14px;right:4px;border-right:.5px dashed var(--line)}
+.spine-title{writing-mode:vertical-rl;font-family:var(--serif);font-size:12px;letter-spacing:.14em;
+  color:var(--ink-soft);max-height:168px;overflow:hidden;white-space:nowrap}
+.book-leaf{padding:18px 20px 16px;position:relative;overflow:hidden;transform-origin:left center}
+.book-leaf.flipping{animation:leaf-turn .72s cubic-bezier(.22,.61,.36,1)}
+@keyframes leaf-turn{0%{transform:rotateY(0);opacity:1}48%{transform:rotateY(-84deg);opacity:.55}100%{transform:rotateY(0);opacity:1}}
+.book-meta{font-family:var(--mono);font-size:10px;color:var(--ink-faint);display:flex;justify-content:space-between;margin-bottom:8px}
+.book-title{font-family:var(--serif);font-size:16px;line-height:1.5;margin:0 0 4px}
+.book-author{font-size:11px;color:var(--ink-soft);margin-bottom:12px}
+.book-progress{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.book-progress .ticks{flex:1}
+.book-progress .pct{font-family:var(--mono);font-size:11px;color:var(--accent)}
+.book-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.act{font-size:11px;padding:6px 11px;border:.5px solid var(--line-strong);background:transparent;color:var(--ink);
+  cursor:pointer;transition:all .2s;font-family:var(--sans)}
+.act:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.act.primary{border-color:var(--accent);color:var(--accent)}
+.flip-msg{font-family:var(--serif);font-size:12px;color:var(--accent);margin-top:8px;min-height:20px}
+.flip-count{font-family:var(--mono);font-size:10px;color:var(--ink-faint);margin-top:2px}
+/* 夹在书里的纸条 */
+.slip{background:#f6e9c9;border:.5px solid rgba(140,110,60,.35);padding:10px 12px;margin-top:10px;
+  box-shadow:1px 2px 0 rgba(38,34,28,.07);position:relative;transform:rotate(-.5deg)}
+.slip:nth-child(even){transform:rotate(.6deg)}
+.slip::before{content:"";position:absolute;top:-5px;left:50%;transform:translateX(-50%);
+  width:34px;height:10px;background:rgba(140,59,44,.14);border:.5px solid rgba(140,59,44,.2)}
+.slip .txt{font-family:var(--serif);font-size:13px;line-height:1.8;white-space:pre-wrap;word-break:break-word}
+.slip .foot{display:flex;justify-content:space-between;font-family:var(--mono);font-size:9px;color:#8a7c62;margin-top:6px}
+.slip .del{border:0;background:none;color:#8a7c62;cursor:pointer;font-size:10px;padding:0}
+.slip-form{margin-top:10px;display:none}
+.slip-form.open{display:block}
+.slip-form textarea{width:100%;min-height:62px;background:#f9efd6;border:.5px solid rgba(140,110,60,.4);
+  font-family:var(--serif);font-size:13px;line-height:1.7;padding:8px 10px;color:var(--ink);outline:none;resize:vertical}
+.slip-form .row{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+/* 摘录图片弹层 */
+.modal{position:fixed;inset:0;background:rgba(32,28,22,.58);z-index:60;display:none;
+  align-items:center;justify-content:center;padding:24px;backdrop-filter:blur(3px)}
+.modal.open{display:flex}
+.modal-in{background:var(--paper-2);border:.5px solid var(--line-strong);max-width:960px;width:100%;
+  max-height:92vh;display:grid;grid-template-columns:1fr 340px;overflow:hidden;box-shadow:0 18px 60px rgba(24,20,14,.28)}
+.modal-head{grid-column:1 / -1;display:flex;justify-content:space-between;align-items:center;
+  padding:14px 20px;border-bottom:.5px solid var(--line-strong);font-family:var(--serif);font-size:15px}
+.modal-head button{border:0;background:none;font-size:20px;cursor:pointer;color:var(--ink-soft);line-height:1}
+.modal-pick{padding:16px 18px;overflow:auto;max-height:calc(92vh - 56px)}
+.modal-pick .hint{font-size:11px;color:var(--ink-faint);margin-bottom:12px}
+.pick-item{border-top:.5px solid var(--line);padding:11px 8px;cursor:pointer;transition:background .15s}
+.pick-item:hover,.pick-item.sel{background:var(--accent-soft)}
+.pick-item .p-txt{font-family:var(--serif);font-size:13px;line-height:1.7;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.pick-item .p-meta{font-family:var(--mono);font-size:10px;color:var(--ink-faint);margin-top:5px}
+.modal-preview{padding:18px;border-left:.5px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:14px;overflow:auto}
+#ex-canvas{width:100%;max-width:280px;height:auto;border:.5px solid var(--line-strong);box-shadow:2px 4px 14px rgba(38,34,28,.14)}
+.dl-btn{background:var(--accent);color:#fff;border:0;padding:10px 18px;font-size:12px;cursor:pointer;font-family:var(--sans)}
+.dl-btn:hover{opacity:.9}
+.dl-tip{font-family:var(--mono);font-size:10px;color:var(--ink-faint);text-align:center}
+.jump-link{font-family:var(--mono);font-size:10px;color:var(--accent);margin-left:6px}
 .blank-area .save{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-family:var(--mono);font-size:10px;color:var(--ink-faint)}
 footer{padding:40px 0 60px;font-family:var(--mono);font-size:10px;color:var(--ink-faint);letter-spacing:.06em}
 .empty{padding:40px;text-align:center;color:var(--ink-faint);font-family:var(--serif)}
@@ -419,7 +480,7 @@ function renderShelf(){
     return `<article class="card"><div class="top"><span>NO.${String(i+1).padStart(3,'0')}</span><span>${esc(b.type)}${b.visibility==='public'?'':' · 私密'}</span></div>
       <div class="title">${title}</div><div class="meta">${esc(b.author||'—')} · ${esc(b.category)}</div>
       <div class="foot"><div class="ticks">${ticks}</div><span>${b.progress!==null?b.progress+'%':''} ${b.excerptCount?('· '+b.excerptCount+'摘'):''}</span></div>
-      <div class="foot" style="margin-top:8px"><span>${esc(b.readDate||'')}</span><span>${esc(b.readingDuration)}</span></div></article>`;
+      <div class="foot" style="margin-top:8px"><span>${esc(b.readDate||'')}</span><span>${esc(b.readingDuration)}${b.state==='在读'?`<a class="jump-link" href="#r-${esc(b.id)}">去催读</a>`:''}</span></div></article>`;
   }).join('') : '<div class="empty">没有匹配的条目</div>';
 }
 
@@ -494,7 +555,184 @@ modeBtn.addEventListener('click', ()=>{
 const myBox = $('#my-reading');
 myBox.value = localStorage.getItem('weread-monthly-'+D.monthly.month) || '';
 
-renderDashboard(); renderShelf(); renderExcerpts(); renderMonthly();
+/* ---------- 03 在读催读台：翻页 / 小纸条 / 摘录图片 ---------- */
+const exByBook = {};
+for(const x of D.excerpts){ (exByBook[x.bookId] ||= []).push(x); }
+const readingBooks = D.catalog.filter(b=>b.state==='在读')
+  .sort((a,b)=>(b.readDate||'').localeCompare(a.readDate||''));
+let rState = {q:'', shown:12};
+const LS = {
+  get(k,def){ try{ return JSON.parse(localStorage.getItem(k)) ?? def; }catch(e){ return def; } },
+  set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+const getFlip = (id)=>LS.get('weread-flip-'+id, {count:0});
+const getSlips = (id)=>LS.get('weread-slips-'+id, []);
+
+function ticksOf(p){
+  let s='';
+  if(p!==null && p!==undefined){ const on=Math.round(p/10); for(let k=0;k<10;k++) s+=`<span class="tick ${k<on?'on':''} ${p===100?'high':''}"></span>`; }
+  return s || '<span style="font-size:10px">—</span>';
+}
+function renderReading(){
+  const rows = readingBooks.filter(b=>!rState.q || (b.title+b.author+b.category).toLowerCase().includes(rState.q));
+  const list = rows.slice(0, rState.shown);
+  $('#reading-count').textContent = `正在读 ${readingBooks.length} 本 · 其中 ${readingBooks.filter(b=>b.excerptCount>0).length} 本留有摘录`;
+  $('#reading').innerHTML = list.length ? list.map(b=>{
+    const flip = getFlip(b.id), slips = getSlips(b.id), cnt = (exByBook[b.id]||[]).length;
+    const title = b.link ? `<a href="${esc(b.link)}" target="_blank" rel="noopener">${esc(b.title)}</a>` : esc(b.title);
+    return `<article class="book-page" id="r-${esc(b.id)}">
+      <div class="book-spine"><span class="spine-title">${esc(b.title)}</span></div>
+      <div class="book-leaf" data-book="${esc(b.id)}">
+        <div class="book-meta"><span>READING · ${esc(b.readDate||'')}</span><span>${cnt} 条摘录</span></div>
+        <h3 class="book-title">${title}</h3><div class="book-author">${esc(b.author||'—')} · ${esc(b.category)}</div>
+        <div class="book-progress"><div class="ticks">${ticksOf(b.progress)}</div><span class="pct">${b.progress}%</span></div>
+        <div class="book-actions">
+          <button class="act primary" data-act="flip" data-id="${esc(b.id)}">翻一翻</button>
+          <button class="act" data-act="slip" data-id="${esc(b.id)}">夹张小纸条${slips.length?' ('+slips.length+')':''}</button>
+          ${cnt?`<button class="act" data-act="take" data-id="${esc(b.id)}">带走一句</button>`:''}
+        </div>
+        <div class="flip-msg" id="fm-${esc(b.id)}"></div>
+        <div class="flip-count" id="fc-${esc(b.id)}">${flip.count?`来访者已替你翻了 ${flip.count} 页`:''}</div>
+        <div class="slip-form" id="sf-${esc(b.id)}">
+          <textarea placeholder="写一句关于这本书的话，夹进书页里…"></textarea>
+          <div class="row"><button class="act" data-act="slip-cancel" data-id="${esc(b.id)}">收起</button>
+            <button class="act primary" data-act="slip-save" data-id="${esc(b.id)}">夹进去</button></div>
+        </div>
+        <div class="slips" id="sl-${esc(b.id)}">${slips.map(s=>`<div class="slip"><div class="txt">${esc(s.text)}</div>
+          <div class="foot"><span>访客纸条 · ${esc(s.date)}${s.time?' '+esc(s.time):''}</span>
+          <button class="del" data-act="slip-del" data-id="${esc(b.id)}" data-sid="${esc(s.id)}">取下</button></div></div>`).join('')}</div>
+      </div></article>`;
+  }).join('') : '<div class="empty">没有匹配的在读条目</div>';
+  $('#r-more').style.display = rows.length > rState.shown ? '' : 'none';
+  $('#r-more').textContent = `展开全部在读（${rows.length} 本）`;
+}
+
+const flipWords = ['替你翻过一页，该接着读了','这一页停在这里，等你回来','来访者替你翻到了下一页','书香还在，拿起它吧'];
+$('#reading').addEventListener('click', e=>{
+  const btn = e.target.closest('button[data-act]');
+  if(!btn) return;
+  const act = btn.dataset.act, id = btn.dataset.id;
+  const book = D.catalog.find(b=>b.id===id);
+  if(act==='flip'){
+    const f = getFlip(id); f.count += 1; f.last = Date.now(); LS.set('weread-flip-'+id, f);
+    const leaf = btn.closest('.book-leaf');
+    leaf.classList.remove('flipping'); void leaf.offsetWidth; leaf.classList.add('flipping');
+    setTimeout(()=>leaf.classList.remove('flipping'), 760);
+    const msg = $('#fm-'+id);
+    if(msg) msg.textContent = `${flipWords[f.count % flipWords.length]} · 《${book?book.title:''}》停在 ${book?book.progress:''}%`;
+    const fc = $('#fc-'+id); if(fc) fc.textContent = `来访者已替你翻了 ${f.count} 页`;
+  }else if(act==='slip'){
+    const form = $('#sf-'+id); if(form) form.classList.toggle('open');
+  }else if(act==='slip-cancel'){
+    const form = $('#sf-'+id); if(form){ form.classList.remove('open'); form.querySelector('textarea').value=''; }
+  }else if(act==='slip-save'){
+    const form = $('#sf-'+id), ta = form.querySelector('textarea'), txt = ta.value.trim();
+    if(!txt) return;
+    const slips = getSlips(id), now = new Date();
+    slips.push({id: String(Date.now()), text: txt, date: now.toISOString().slice(0,10),
+      time: now.toTimeString().slice(0,5)});
+    LS.set('weread-slips-'+id, slips); renderReading();
+  }else if(act==='slip-del'){
+    const slips = getSlips(id).filter(s=>s.id!==btn.dataset.sid);
+    LS.set('weread-slips-'+id, slips); renderReading();
+  }else if(act==='take'){
+    openExModal(id);
+  }
+});
+$('#r-q').addEventListener('input', e=>{ rState.q=e.target.value.toLowerCase(); rState.shown=12; renderReading(); });
+$('#r-more').addEventListener('click', ()=>{ rState.shown = readingBooks.length; renderReading(); });
+
+/* 摘录书卷图片：竖排 Canvas 绘制 */
+let modalBook = null, selectedEx = null;
+function fitLine(g, str, maxW){
+  let s = str, size = 26;
+  g.font = `${size}px "Songti SC","Noto Serif SC",serif`;
+  while(g.measureText(s).width > maxW && size > 15){ size -= 1; g.font = `${size}px "Songti SC","Noto Serif SC",serif`; }
+  while(g.measureText(s).width > maxW && s.length > 6){ s = s.slice(0,-2) + '…'; }
+  return s;
+}
+function drawCard(x){
+  const c = $('#ex-canvas'), g = c.getContext('2d'), W=1080, H=1440;
+  g.fillStyle='#f4efe5'; g.fillRect(0,0,W,H);
+  for(let i=0;i<1100;i++){ const px=(i*7919)%W, py=(i*104729)%H;
+    g.fillStyle='rgba(120,105,80,0.045)'; g.fillRect(px,py,1.5,1.5); }
+  g.strokeStyle='rgba(38,34,28,.32)'; g.lineWidth=1.5; g.strokeRect(36,36,W-72,H-72);
+  g.strokeStyle='rgba(38,34,28,.12)'; g.lineWidth=1; g.strokeRect(48,48,W-96,H-96);
+  // 朱砂小印
+  g.save(); g.translate(W-132,92); g.rotate(-0.05);
+  g.strokeStyle='#8c3b2c'; g.lineWidth=2; g.strokeRect(0,0,54,152);
+  g.fillStyle='#8c3b2c'; g.font='24px "Songti SC",serif'; g.textAlign='center'; g.textBaseline='middle';
+  ['沉','安','读','记'].forEach((ch,i)=>g.fillText(ch,27,30+i*35));
+  g.restore();
+  // 竖排引文（右起左行）
+  const text = String(x.text||'').trim();
+  const maxCols=9, top=150, bottom=1140, rightX=W-175;
+  const len = text.length;
+  const fs = len<=60 ? 34 : len<=120 ? 30 : len<=180 ? 26 : len<=260 ? 22 : 20;
+  const colGap = fs*1.88, charStep = fs*1.42, perCol = Math.max(8, Math.floor((bottom-top)/charStep));
+  g.fillStyle='#26221c'; g.font=`${fs}px "Songti SC","Noto Serif SC",serif`; g.textAlign='center'; g.textBaseline='middle';
+  let ci=0, ri=0, cut=false;
+  for(const ch of text){
+    if(ch==='\n'){ ri=0; ci++; continue; }
+    if(ci>=maxCols){ cut=true; break; }
+    const px=rightX-ci*colGap, py=top+ri*charStep+fs/2;
+    const punct='，。、；：！？）】》」』'.includes(ch);
+    g.fillText(ch, punct?px+fs*0.34:px, punct?py-fs*0.28:py);
+    ri++; if(ri>=perCol){ ri=0; ci++; }
+  }
+  // 底部出处
+  g.strokeStyle='rgba(38,34,28,.25)'; g.lineWidth=1;
+  g.beginPath(); g.moveTo(92,1205); g.lineTo(W-92,1205); g.stroke();
+  g.textAlign='left'; g.textBaseline='alphabetic'; g.fillStyle='#5d564b';
+  g.fillText(fitLine(g, '——《'+x.book+'》', W-200), 92, 1265);
+  g.fillStyle='#938b7d'; g.font='20px ui-monospace,monospace';
+  g.fillText(fitLine(g, `${x.chapter} · ${x.date||''}`, W-200), 92, 1310);
+  g.fillStyle='#8c3b2c'; g.font='17px ui-monospace,monospace';
+  g.fillText('沉安的阅读记录 · 摘录书卷' + (cut?' · 节选':''), 92, 1356);
+}
+function selectEx(x, idx){
+  selectedEx = x;
+  document.querySelectorAll('#ex-pick-list .pick-item').forEach((el,i)=>el.classList.toggle('sel', i===idx));
+  drawCard(x);
+}
+function openExModal(bookId){
+  modalBook = bookId;
+  const book = D.catalog.find(b=>b.id===bookId), list = exByBook[bookId] || [];
+  $('#ex-modal-title').textContent = `带走一句 · 《${book?book.title:''}》`;
+  $('#ex-pick-list').innerHTML = list.map((x,i)=>`<div class="pick-item ${i===0?'sel':''}" data-ex="${i}">
+    <div class="p-txt">${esc(x.text)}</div><div class="p-meta">${esc(x.date)} · ${esc(x.chapter)}</div></div>`).join('');
+  $('#ex-modal').classList.add('open');
+  if(list.length) selectEx(list[0], 0);
+}
+$('#ex-pick-list').addEventListener('click', e=>{
+  const item = e.target.closest('.pick-item'); if(!item) return;
+  const list = exByBook[modalBook] || [];
+  selectEx(list[Number(item.dataset.ex)], Number(item.dataset.ex));
+});
+$('#ex-close').addEventListener('click', ()=>$('#ex-modal').classList.remove('open'));
+$('#ex-modal').addEventListener('click', e=>{ if(e.target.id==='ex-modal') $('#ex-modal').classList.remove('open'); });
+document.addEventListener('keydown', e=>{ if(e.key==='Escape') $('#ex-modal').classList.remove('open'); });
+$('#ex-download').addEventListener('click', ()=>{
+  if(!selectedEx) return;
+  $('#ex-canvas').toBlob(blob=>{
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = `摘录-${String(selectedEx.book||'阅读').replace(/[\\/:*?"<>|]/g,'')}.png`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 1500);
+  }, 'image/png');
+});
+
+$('#shelf').addEventListener('click', e=>{
+  const a = e.target.closest('.jump-link'); if(!a) return;
+  e.preventDefault();
+  const id = a.getAttribute('href').slice(2);
+  rState.q = ''; $('#r-q').value = ''; rState.shown = readingBooks.length;
+  renderReading();
+  const el = document.getElementById('r-'+id);
+  if(el) el.scrollIntoView({behavior:'smooth', block:'center'});
+});
+
+renderDashboard(); renderShelf(); renderExcerpts(); renderMonthly(); renderReading();
 """
 
 
@@ -514,7 +752,7 @@ def build_html(data: dict) -> str:
 <header><div class="wrap head-in">
   <div class="brand">沉安的阅读记录<small>WEREAD · OBSERVATORY / {html.escape(y['month'])}</small></div>
   <nav>
-    <a href="#dashboard">观测台</a><a href="#shelf-view">书架索引</a>
+    <a href="#dashboard">观测台</a><a href="#shelf-view">书架索引</a><a href="#reading-view">在读催读</a>
     <a href="#excerpt-view">摘录流</a><a href="#monthly-view">月度专栏</a><a href="#graph-view">图谱联动</a>
   </nav>
 </div></header>
@@ -540,6 +778,8 @@ def build_html(data: dict) -> str:
     <div>
       <div class="panel-head"><h3>本月时长分布</h3><span class="note">{html.escape(y['preferCategoryWord'])}</span></div>
       <div id="cat-bars"></div>
+      <div class="panel-head" style="margin-top:30px"><h3>书架状态分布</h3><span class="note">{data['meta']['shelfTotal']} 条</span></div>
+      <div id="state-bars"></div>
       <div class="panel-head" style="margin-top:30px"><h3>本月读得最久</h3><span class="note">TOP 5</span></div>
       <ul class="top-list" id="top-books"></ul>
     </div>
@@ -560,8 +800,20 @@ def build_html(data: dict) -> str:
   <div class="cards" id="shelf"></div>
 </section>
 
+<section id="reading-view">
+  <div class="eyebrow">03 / READING NOW · 在读催读台</div>
+  <h2>还没读完的书，来访者可以翻一翻</h2>
+  <p class="lead">替你翻页提醒、在书页里夹一张小纸条，或挑一句摘录生成书卷图片带走。翻页与纸条只留在来访者本机浏览器，不会改动阅读统计、也不上传。</p>
+  <div class="toolbar">
+    <span class="num" style="font-size:11px;color:var(--ink-faint)" id="reading-count"></span>
+    <input type="search" id="r-q" placeholder="搜在读书名 / 作者" style="margin-left:auto">
+  </div>
+  <div class="reading-grid" id="reading"></div>
+  <div class="center"><button class="btn" id="r-more">展开全部在读</button></div>
+</section>
+
 <section id="excerpt-view">
-  <div class="eyebrow">03 / MANUSCRIPT · 摘录流</div>
+  <div class="eyebrow">04 / MANUSCRIPT · 摘录流</div>
   <h2>划线与坐标</h2>
   <p class="lead">只保留原文、章节位置与日期，不替你解释。每张卡片下方那道虚线，是留给来访者的批注位——批注只保存在本机浏览器，不上传。</p>
   <div class="toolbar">
@@ -576,7 +828,7 @@ def build_html(data: dict) -> str:
 </section>
 
 <section id="monthly-view">
-  <div class="eyebrow">04 / MONTHLY COLUMN · {html.escape(y['month'])}</div>
+  <div class="eyebrow">05 / MONTHLY COLUMN · {html.escape(y['month'])}</div>
   <h2>当月阅读情况与分析</h2>
   <p class="lead">统计数字与摘录精选来自当月接口；主题观察由助手起草、待作者审定，网站不替读者下结论。</p>
   <div class="monthly-layout">
@@ -603,7 +855,7 @@ def build_html(data: dict) -> str:
 </section>
 
 <section id="graph-view">
-  <div class="eyebrow">05 / KNOWLEDGE GRAPH · 图谱联动</div>
+  <div class="eyebrow">06 / KNOWLEDGE GRAPH · 图谱联动</div>
   <h2>从阅读到基础知识图谱</h2>
   <p class="lead">书单与摘录表已预留「主题标签 / 有效资产」字段，待与「01 AI时代的基础知识图谱学习」确定标签体系后，把可复用的概念、观点与方法挂接到对应节点。此处不预填未经整理的标签。</p>
   <div class="metrics" style="grid-template-columns:repeat(3,1fr)">
@@ -613,6 +865,21 @@ def build_html(data: dict) -> str:
   </div>
 </section>
 </main>
+
+<div class="modal" id="ex-modal" role="dialog" aria-modal="true">
+  <div class="modal-in">
+    <div class="modal-head"><span id="ex-modal-title">带走一句</span><button id="ex-close" type="button" aria-label="关闭">×</button></div>
+    <div class="modal-pick">
+      <div class="hint">挑一条摘录，生成竖排书卷图片（PNG），下载后即可转发到微信。</div>
+      <div id="ex-pick-list"></div>
+    </div>
+    <div class="modal-preview">
+      <canvas id="ex-canvas" width="1080" height="1440"></canvas>
+      <button class="dl-btn" id="ex-download" type="button">下载图片（PNG）</button>
+      <div class="dl-tip">手机端可长按上方图片保存<br>再发到微信</div>
+    </div>
+  </div>
+</div>
 <footer><div class="wrap">沉安的阅读记录 · 唯一数据源来自微信读书同步 · 生成时间 {html.escape(data['meta']['generatedAt'])} · 全部条目按作者设定公开</div></footer>
 <script>window.__READING_DATA__ = {payload};</script>
 <script>{JS}</script>
@@ -621,9 +888,23 @@ def build_html(data: dict) -> str:
 """
 
 
+def verify_dom_ids(page: str) -> None:
+    """构建期拦截脚本引用了不存在 DOM id 的静默渲染失败。"""
+    scripts = re.findall(r"<script>(.*?)</script>", page, re.S)
+    if not scripts:
+        raise RuntimeError("页面缺少前端脚本")
+    defined = set(re.findall(r'id="([^"]+)"', page))
+    used = set(re.findall(r"\$\('#([A-Za-z0-9_-]+)'\)", scripts[-1]))
+    missing = sorted(used - defined)
+    if missing:
+        raise RuntimeError(f"脚本引用了不存在的 DOM id: {missing}")
+
+
 def main() -> None:
     data = build_payload()
-    OUT.write_text(build_html(data), encoding="utf-8")
+    page = build_html(data)
+    verify_dom_ids(page)
+    OUT.write_text(page, encoding="utf-8")
     print(json.dumps({
         "output": str(OUT),
         "bytes": OUT.stat().st_size,
