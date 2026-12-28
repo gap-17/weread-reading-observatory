@@ -46,7 +46,6 @@ def main() -> None:
         })
         ref = gh_api(ref_path)
     parent_sha = ref["object"]["sha"]
-    base_tree = parent_sha
 
     tree_items = []
     for rel in files:
@@ -58,10 +57,8 @@ def main() -> None:
         tree_items.append({"path": rel.replace("\\", "/"), "mode": "100644", "type": "blob", "sha": blob["sha"]})
         print(f"  blob {rel} ({len(content)} B)", flush=True)
 
-    tree_payload = {"tree": tree_items}
-    if base_tree:
-        tree_payload["base_tree"] = base_tree
-    tree = gh_api(f"repos/{REPO}/git/trees", "POST", tree_payload)
+    # 不使用 base_tree：全量替换树，保证远端文件集与本地 git ls-files 严格一致
+    tree = gh_api(f"repos/{REPO}/git/trees", "POST", {"tree": tree_items})
 
     commit_payload = {
         "message": "Sync reading observatory site and data",
