@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
 from collections import Counter
 from datetime import date, timedelta
@@ -15,6 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 OUT = ROOT / "index.html"
+# 访客痕迹回传端点（如 Formspree / Web3Forms）。由环境变量提供，默认空=仅本地留存。
+TRACE_ENDPOINT = os.environ.get("MEIAN_TRACE_ENDPOINT", "").strip()
 
 
 def load(name: str) -> dict:
@@ -145,6 +148,7 @@ def build_payload() -> dict:
     featured = sorted(month_ex, key=lambda x: (x["book"] in top_titles, x["date"]), reverse=True)[:6]
 
     return {
+        "traceEndpoint": TRACE_ENDPOINT,
         "meta": {
             "generatedAt": meta["finishedAt"][:16].replace("T", " "),
             "shelfTotal": books_obj["total"],
@@ -209,17 +213,53 @@ body::before{content:"";position:fixed;left:0;top:0;bottom:0;width:22px;pointer-
 a{color:inherit;text-decoration:none;border-bottom:.5px solid var(--line-strong);transition:color .2s,border-color .2s}
 a:hover{color:var(--accent);border-color:var(--accent)}
 .wrap{max-width:1120px;margin:0 auto;padding:0 34px}
-header{position:sticky;top:0;z-index:20;background:rgba(242,237,227,.9);
-  backdrop-filter:blur(12px);border-bottom:1px solid var(--line-strong);
-  box-shadow:0 2px 0 rgba(255,253,248,.55)}
+header{position:sticky;top:0;z-index:20;background:rgba(242,237,227,.82);
+  backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);
+  border-bottom:1px solid var(--line-strong);box-shadow:0 2px 0 rgba(255,253,248,.55)}
 .head-in{display:flex;align-items:center;justify-content:space-between;height:64px}
 .brand{font-family:var(--serif);font-size:18px;letter-spacing:.06em;font-weight:600}
 .brand small{display:block;font-family:var(--mono);font-size:10px;color:var(--ink-faint);letter-spacing:.12em;font-weight:400}
 nav{display:flex;gap:26px;font-size:13px}
 nav a{border:0;padding:6px 0;color:var(--ink-soft)}
 nav a.active,nav a:hover{color:var(--ink);border-bottom:1px solid var(--accent)}
-section{padding:64px 0;border-bottom:.5px solid var(--line)}
+section{padding:52px 0;border-bottom:.5px solid var(--line);transition:padding .38s cubic-bezier(.32,.72,0,1)}
 section:last-of-type{border-bottom:0}
+section.collapsed{padding:24px 0}
+/* 章节收起/展开：胶囊控件 + 44px 触控热区（HIG） */
+.sec-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:44px}
+.sec-toggle{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;
+  border:.5px solid var(--line-strong);border-radius:999px;background:rgba(255,253,248,.55);
+  color:var(--ink-soft);font-family:var(--sans);font-size:11px;cursor:pointer;
+  transition:transform .3s cubic-bezier(.32,.72,0,1),background .3s,border-color .3s,color .3s}
+.sec-toggle:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.sec-toggle .chev{width:7px;height:7px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;
+  transform:rotate(45deg) translate(-1px,-1px);transition:transform .3s cubic-bezier(.32,.72,0,1)}
+section.collapsed .sec-toggle .chev{transform:rotate(-45deg) translate(-1px,-1px)}
+.sec-body{transition:opacity .28s ease,transform .28s cubic-bezier(.32,.72,0,1)}
+.sec-body[hidden]{display:none}
+section.collapsed .sec-body{opacity:0;transform:translateY(-6px)}
+section.collapsed h2,section.collapsed h1{font-size:20px;margin:6px 0 0}
+/* 访客翻到的随机书页片段 */
+.flip-passage{margin-top:14px;border-top:.5px solid var(--line-strong);padding:14px 16px 12px;
+  background:rgba(255,253,248,.72);box-shadow:inset 0 0 22px rgba(214,201,178,.14);
+  animation:passage-in .42s cubic-bezier(.32,.72,0,1)}
+@keyframes passage-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.flip-passage .p-coord{font-family:var(--mono);font-size:10px;color:var(--ink-faint);
+  display:flex;justify-content:space-between;gap:10px;margin-bottom:10px}
+.flip-passage .p-quote{font-family:var(--serif);font-size:15px;line-height:2;letter-spacing:.02em;
+  color:var(--ink);margin:0 0 8px;white-space:pre-wrap;word-break:break-word}
+.flip-passage .p-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;
+  font-family:var(--mono);font-size:10px;color:var(--ink-faint)}
+.flip-passage .p-again{border:0;background:none;color:var(--accent);cursor:pointer;
+  font-family:var(--mono);font-size:10px;padding:4px 0}
+.book-page.focus-highlight{animation:focus-pulse 1.5s ease-out}
+@keyframes focus-pulse{0%,100%{box-shadow:2px 3px 0 rgba(38,34,28,.05)}30%{box-shadow:0 0 0 3px rgba(143,59,46,.22),0 0 26px rgba(143,59,46,.14)}}
+.trace-panel{background:rgba(255,253,248,.6);border:.5px solid var(--line-strong);padding:22px 24px}
+.trace-panel .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;align-items:center}
+.trace-list{list-style:none;padding:0;margin:16px 0 0;max-height:220px;overflow:auto}
+.trace-list li{font-family:var(--mono);font-size:10px;color:var(--ink-soft);padding:7px 0;border-top:.5px solid var(--line)}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;
+  transition-duration:.01ms!important;scroll-behavior:auto!important}}
 .eyebrow{font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--ink-faint);text-transform:uppercase}
 .page-head{display:flex;justify-content:space-between;align-items:flex-start}
 .seal{font-family:var(--serif);font-size:11px;line-height:1.2;letter-spacing:.16em;color:var(--accent);
@@ -396,6 +436,71 @@ footer{padding:40px 0 60px;font-family:var(--mono);font-size:10px;color:var(--in
 JS = r"""
 const D = window.__READING_DATA__;
 const $ = (s) => document.querySelector(s);
+
+/* ---------- 章节收起 / 展开（渐进增强，HIG：清晰层级 + 能动性） ---------- */
+const COLLAPSE_KEY = 'meian-collapsed-v1';
+const TRACE_KEY = 'meian-trace-v1';
+function initCollapsible(){
+  let saved = {};
+  try{ saved = JSON.parse(localStorage.getItem(COLLAPSE_KEY)) || {}; }catch(e){}
+  document.querySelectorAll('main section').forEach(sec=>{
+    const bar = sec.querySelector('.sec-bar'); if(!bar) return;
+    const body = document.createElement('div'); body.className = 'sec-body';
+    [...sec.childNodes].forEach(n=>{ if(n !== bar) body.appendChild(n); });
+    sec.appendChild(body);
+    const btn = bar.querySelector('.sec-toggle'), lbl = btn.querySelector('.lbl');
+    const apply = (c)=>{
+      sec.classList.toggle('collapsed', c);
+      body.hidden = c;
+      btn.setAttribute('aria-expanded', c ? 'false' : 'true');
+      lbl.textContent = c ? '展开' : '收起';
+      saved[sec.id] = c;
+      try{ localStorage.setItem(COLLAPSE_KEY, JSON.stringify(saved)); }catch(e){}
+    };
+    apply(sec.id in saved ? saved[sec.id] : sec.dataset.defaultCollapsed === '1');
+    btn.addEventListener('click', ()=>apply(!sec.classList.contains('collapsed')));
+    sec._setCollapsed = apply;
+  });
+  document.querySelectorAll('header nav a, footer a[href^="#"]').forEach(a=>{
+    a.addEventListener('click', ()=>{
+      const target = document.querySelector(a.getAttribute('href'));
+      if(target && target._setCollapsed) target._setCollapsed(false);
+    });
+  });
+}
+
+/* ---------- 访客痕迹：本地汇总 + 可选回传（未配置端点不假称已上传） ---------- */
+const LS = {
+  get(k,def){ try{ return JSON.parse(localStorage.getItem(k)) ?? def; }catch(e){ return def; } },
+  set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+const TYPE_LABEL = {flip:'翻了一页', slip:'夹了纸条', take:'带走一句', margin:'写下批注'};
+function pushTrace(type, bookId, extra){
+  const rec = Object.assign({t:new Date().toISOString(), type, bookId:bookId||'',
+    book:(D.catalog.find(b=>b.id===bookId)||{}).title||''}, extra||{});
+  const list = LS.get(TRACE_KEY, []); list.push(rec);
+  LS.set(TRACE_KEY, list.slice(-300));
+  renderTracePanel();
+  if(D.traceEndpoint){
+    fetch(D.traceEndpoint, {method:'POST',
+      headers:{'Content-Type':'application/json','Accept':'application/json'},
+      body:JSON.stringify(rec)}).catch(()=>{});
+  }
+}
+function renderTracePanel(){
+  const list = LS.get(TRACE_KEY, []);
+  $('#trace-status').textContent = D.traceEndpoint
+    ? '回传已开启：互动将自动发送至站主登记的接收端点。'
+    : '当前未配置回传端点：痕迹仅保存在本机浏览器，可用下方「导出 JSON」或「复制文本」交给站主。';
+  const cnt = {};
+  for(const r of list) cnt[r.type] = (cnt[r.type]||0)+1;
+  $('#trace-summary').innerHTML = [
+    ['翻页次数', cnt.flip||0], ['夹入纸条', cnt.slip||0], ['带走摘录', cnt.take||0]
+  ].map(([k,v])=>`<div class="metric"><div class="k">${k}</div><div class="v">${v}</div><div class="u">本机记录</div></div>`).join('');
+  $('#trace-list').innerHTML = list.slice(-20).reverse().map(r=>
+    `<li>${esc(r.t.replace('T',' ').slice(0,19))} · ${esc(TYPE_LABEL[r.type]||r.type)}${r.book?' · 《'+esc(r.book)+'》':''}${r.text?' · '+esc(String(r.text).slice(0,60)):''}</li>`
+  ).join('') || '<li>还没有访客互动记录</li>';
+}
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtMin = (sec) => {
   if (sec == null) return '—';
@@ -561,10 +666,6 @@ for(const x of D.excerpts){ (exByBook[x.bookId] ||= []).push(x); }
 const readingBooks = D.catalog.filter(b=>b.state==='在读')
   .sort((a,b)=>(b.readDate||'').localeCompare(a.readDate||''));
 let rState = {q:'', shown:12};
-const LS = {
-  get(k,def){ try{ return JSON.parse(localStorage.getItem(k)) ?? def; }catch(e){ return def; } },
-  set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
-};
 const getFlip = (id)=>LS.get('weread-flip-'+id, {count:0});
 const getSlips = (id)=>LS.get('weread-slips-'+id, []);
 
@@ -593,6 +694,7 @@ function renderReading(){
         </div>
         <div class="flip-msg" id="fm-${esc(b.id)}"></div>
         <div class="flip-count" id="fc-${esc(b.id)}">${flip.count?`来访者已替你翻了 ${flip.count} 页`:''}</div>
+        <div class="flip-passage" id="fp-${esc(b.id)}" hidden></div>
         <div class="slip-form" id="sf-${esc(b.id)}">
           <textarea placeholder="写一句关于这本书的话，夹进书页里…"></textarea>
           <div class="row"><button class="act" data-act="slip-cancel" data-id="${esc(b.id)}">收起</button>
@@ -608,19 +710,51 @@ function renderReading(){
 }
 
 const flipWords = ['替你翻过一页，该接着读了','这一页停在这里，等你回来','来访者替你翻到了下一页','书香还在，拿起它吧'];
+function randomPassage(id, avoidText){
+  const list = (exByBook[id]||[]).filter(x=>x.text && x.text.trim());
+  if(!list.length) return null;
+  const short = list.filter(x=>x.text.length <= 160);
+  const pool = short.length ? short : list;
+  let pick = pool[Math.floor(Math.random()*pool.length)];
+  if(pool.length > 1 && pick.text === avoidText){
+    pick = pool[(pool.indexOf(pick) + 1 + Math.floor(Math.random()*(pool.length-1))) % pool.length];
+  }
+  return pick;
+}
+function flipBook(id, auto){
+  const f = getFlip(id); f.count += 1; f.last = new Date().toISOString(); LS.set('weread-flip-'+id, f);
+  const book = D.catalog.find(b=>b.id===id);
+  const leaf = document.querySelector(`.book-leaf[data-book="${id}"]`);
+  if(leaf && !auto){
+    leaf.classList.remove('flipping'); void leaf.offsetWidth; leaf.classList.add('flipping');
+    setTimeout(()=>leaf.classList.remove('flipping'), 760);
+  }
+  const panel = $('#fp-'+id), msg = $('#fm-'+id), fc = $('#fc-'+id);
+  const ex = randomPassage(id, panel ? panel.dataset.text : '');
+  if(panel){
+    if(ex){
+      const txt = ex.text.length > 220 ? ex.text.slice(0,218)+'…' : ex.text;
+      panel.dataset.text = ex.text;
+      panel.innerHTML = `<div class="p-coord"><span>翻到的一段 · ${esc(ex.chapter || '章节位置未返回')}</span><span>${esc(ex.date||'')}</span></div>
+        <blockquote class="p-quote">${esc(txt)}</blockquote>
+        <div class="p-foot"><span>《${esc(book?book.title:'')}》 · 停在 ${book?book.progress:''}%</span>
+        <button class="p-again" type="button" data-act="flip" data-id="${esc(id)}">再翻一页 ↻</button></div>`;
+    }else{
+      panel.dataset.text = '';
+      panel.innerHTML = `<div class="p-coord"><span>翻到的一段</span><span>暂无摘录</span></div>
+        <div class="p-quote" style="color:var(--ink-faint);font-size:13px">这本书还没有留下摘录，翻到的是一页空白。<br>${esc(flipWords[f.count % flipWords.length])} · 停在 ${book?book.progress:''}%</div>`;
+    }
+    panel.hidden = false;
+  }
+  if(msg) msg.textContent = `${flipWords[f.count % flipWords.length]} · 第 ${f.count} 次被翻开`;
+  if(fc) fc.textContent = `来访者已替你翻了 ${f.count} 页`;
+  pushTrace('flip', id, {count:f.count});
+}
 $('#reading').addEventListener('click', e=>{
   const btn = e.target.closest('button[data-act]');
   if(!btn) return;
   const act = btn.dataset.act, id = btn.dataset.id;
-  const book = D.catalog.find(b=>b.id===id);
-  if(act==='flip'){
-    const f = getFlip(id); f.count += 1; f.last = Date.now(); LS.set('weread-flip-'+id, f);
-    const leaf = btn.closest('.book-leaf');
-    leaf.classList.remove('flipping'); void leaf.offsetWidth; leaf.classList.add('flipping');
-    setTimeout(()=>leaf.classList.remove('flipping'), 760);
-    const msg = $('#fm-'+id);
-    if(msg) msg.textContent = `${flipWords[f.count % flipWords.length]} · 《${book?book.title:''}》停在 ${book?book.progress:''}%`;
-    const fc = $('#fc-'+id); if(fc) fc.textContent = `来访者已替你翻了 ${f.count} 页`;
+  if(act==='flip'){ flipBook(id, false);
   }else if(act==='slip'){
     const form = $('#sf-'+id); if(form) form.classList.toggle('open');
   }else if(act==='slip-cancel'){
@@ -631,12 +765,18 @@ $('#reading').addEventListener('click', e=>{
     const slips = getSlips(id), now = new Date();
     slips.push({id: String(Date.now()), text: txt, date: now.toISOString().slice(0,10),
       time: now.toTimeString().slice(0,5)});
-    LS.set('weread-slips-'+id, slips); renderReading();
+    LS.set('weread-slips-'+id, slips); pushTrace('slip', id, {text:txt.slice(0,140)}); renderReading();
   }else if(act==='slip-del'){
     const slips = getSlips(id).filter(s=>s.id!==btn.dataset.sid);
     LS.set('weread-slips-'+id, slips); renderReading();
   }else if(act==='take'){
-    openExModal(id);
+    pushTrace('take', id); openExModal(id);
+  }
+});
+$('#excerpts').addEventListener('change', e=>{
+  if(e.target.tagName === 'TEXTAREA'){
+    const txt = e.target.value.trim();
+    if(txt) pushTrace('margin', '', {text:txt.slice(0,140)});
   }
 });
 $('#r-q').addEventListener('input', e=>{ rState.q=e.target.value.toLowerCase(); rState.shown=12; renderReading(); });
@@ -662,7 +802,7 @@ function drawCard(x){
   g.save(); g.translate(W-132,92); g.rotate(-0.05);
   g.strokeStyle='#8c3b2c'; g.lineWidth=2; g.strokeRect(0,0,54,152);
   g.fillStyle='#8c3b2c'; g.font='24px "Songti SC",serif'; g.textAlign='center'; g.textBaseline='middle';
-  ['沉','安','读','记'].forEach((ch,i)=>g.fillText(ch,27,30+i*35));
+  ['梅','庵','读','记'].forEach((ch,i)=>g.fillText(ch,27,30+i*35));
   g.restore();
   // 竖排引文（右起左行）
   const text = String(x.text||'').trim();
@@ -688,7 +828,7 @@ function drawCard(x){
   g.fillStyle='#938b7d'; g.font='20px ui-monospace,monospace';
   g.fillText(fitLine(g, `${x.chapter} · ${x.date||''}`, W-200), 92, 1310);
   g.fillStyle='#8c3b2c'; g.font='17px ui-monospace,monospace';
-  g.fillText('沉安的阅读记录 · 摘录书卷' + (cut?' · 节选':''), 92, 1356);
+  g.fillText('梅庵读记 · 摘录书卷' + (cut?' · 节选':''), 92, 1356);
 }
 function selectEx(x, idx){
   selectedEx = x;
@@ -726,13 +866,33 @@ $('#shelf').addEventListener('click', e=>{
   const a = e.target.closest('.jump-link'); if(!a) return;
   e.preventDefault();
   const id = a.getAttribute('href').slice(2);
+  const sec = $('#reading-view'); if(sec._setCollapsed) sec._setCollapsed(false);
   rState.q = ''; $('#r-q').value = ''; rState.shown = readingBooks.length;
   renderReading();
   const el = document.getElementById('r-'+id);
-  if(el) el.scrollIntoView({behavior:'smooth', block:'center'});
+  if(el){
+    el.scrollIntoView({behavior:'smooth', block:'center'});
+    el.classList.remove('focus-highlight'); void el.offsetWidth; el.classList.add('focus-highlight');
+    setTimeout(()=>el.classList.remove('focus-highlight'), 1600);
+    flipBook(id, true);
+  }
+});
+$('#trace-export').addEventListener('click', ()=>{
+  const blob = new Blob([JSON.stringify(LS.get(TRACE_KEY, []), null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = `梅庵读记-访客痕迹-${new Date().toISOString().slice(0,10)}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 1500);
+});
+$('#trace-copy').addEventListener('click', ()=>{
+  const txt = JSON.stringify(LS.get(TRACE_KEY, []), null, 2);
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).catch(()=>{});
+  $('#trace-status').textContent = '已复制访客痕迹 JSON 到剪贴板（若浏览器限制剪贴板，请改用「导出 JSON」）。';
 });
 
+initCollapsible();
 renderDashboard(); renderShelf(); renderExcerpts(); renderMonthly(); renderReading();
+renderTracePanel();
 """
 
 
@@ -744,13 +904,13 @@ def build_html(data: dict) -> str:
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>沉安的阅读记录 · 观测台</title>
-<meta name="description" content="从微信读书同步的阅读数据看板、书目索引与摘录流">
+<title>梅庵读记 · 阅读观测台</title>
+<meta name="description" content="梅庵读记：从微信读书同步的阅读数据看板、书目索引与摘录流">
 <style>{CSS}</style>
 </head>
 <body>
 <header><div class="wrap head-in">
-  <div class="brand">沉安的阅读记录<small>WEREAD · OBSERVATORY / {html.escape(y['month'])}</small></div>
+  <div class="brand">梅庵读记<small>MEIAN READING NOTES / {html.escape(y['month'])}</small></div>
   <nav>
     <a href="#dashboard">观测台</a><a href="#shelf-view">书架索引</a><a href="#reading-view">在读催读</a>
     <a href="#excerpt-view">摘录流</a><a href="#monthly-view">月度专栏</a><a href="#graph-view">图谱联动</a>
@@ -759,7 +919,9 @@ def build_html(data: dict) -> str:
 
 <main class="wrap">
 <section id="dashboard">
-  <div class="page-head"><div class="eyebrow">01 / OBSERVATORY · 数据看板</div><span class="seal" aria-hidden="true">沉安读记</span></div>
+  <div class="sec-bar"><div class="eyebrow">01 / OBSERVATORY · 数据看板</div>
+    <div style="display:flex;align-items:center;gap:18px"><span class="seal" aria-hidden="true">梅庵读记</span>
+    <button class="sec-toggle" type="button" aria-expanded="true"><span class="chev"></span><span class="lbl">收起</span></button></div></div>
   <h1>读过的痕迹，<br>留给自己，也留给来访者。</h1>
   <p class="lead" id="m-sub"></p>
   <div class="metrics">
@@ -787,7 +949,8 @@ def build_html(data: dict) -> str:
 </section>
 
 <section id="shelf-view">
-  <div class="eyebrow">02 / INDEX CARDS · 书目索引卡</div>
+  <div class="sec-bar"><div class="eyebrow">02 / INDEX CARDS · 书目索引卡</div>
+    <button class="sec-toggle" type="button" aria-expanded="true"><span class="chev"></span><span class="lbl">收起</span></button></div>
   <h2>书架</h2>
   <p class="lead">按分类、阅读状态、摘录数检索；每张卡的十格刻度对应进度百分比，数字全部来自同步接口。</p>
   <div class="toolbar">
@@ -801,9 +964,10 @@ def build_html(data: dict) -> str:
 </section>
 
 <section id="reading-view">
-  <div class="eyebrow">03 / READING NOW · 在读催读台</div>
+  <div class="sec-bar"><div class="eyebrow">03 / READING NOW · 在读催读台</div>
+    <button class="sec-toggle" type="button" aria-expanded="true"><span class="chev"></span><span class="lbl">收起</span></button></div>
   <h2>还没读完的书，来访者可以翻一翻</h2>
-  <p class="lead">替你翻页提醒、在书页里夹一张小纸条，或挑一句摘录生成书卷图片带走。翻页与纸条只留在来访者本机浏览器，不会改动阅读统计、也不上传。</p>
+  <p class="lead">每翻一次，随机展开书里的一段原文；也可以夹一张小纸条，或挑一句摘录生成书卷图片带走。互动会记入「访客痕迹」供站主查看，不会改动阅读统计。</p>
   <div class="toolbar">
     <span class="num" style="font-size:11px;color:var(--ink-faint)" id="reading-count"></span>
     <input type="search" id="r-q" placeholder="搜在读书名 / 作者" style="margin-left:auto">
@@ -813,7 +977,8 @@ def build_html(data: dict) -> str:
 </section>
 
 <section id="excerpt-view">
-  <div class="eyebrow">04 / MANUSCRIPT · 摘录流</div>
+  <div class="sec-bar"><div class="eyebrow">04 / MANUSCRIPT · 摘录流</div>
+    <button class="sec-toggle" type="button" aria-expanded="true"><span class="chev"></span><span class="lbl">收起</span></button></div>
   <h2>划线与坐标</h2>
   <p class="lead">只保留原文、章节位置与日期，不替你解释。每张卡片下方那道虚线，是留给来访者的批注位——批注只保存在本机浏览器，不上传。</p>
   <div class="toolbar">
@@ -828,7 +993,8 @@ def build_html(data: dict) -> str:
 </section>
 
 <section id="monthly-view">
-  <div class="eyebrow">05 / MONTHLY COLUMN · {html.escape(y['month'])}</div>
+  <div class="sec-bar"><div class="eyebrow">05 / MONTHLY COLUMN · {html.escape(y['month'])}</div>
+    <button class="sec-toggle" type="button" aria-expanded="true"><span class="chev"></span><span class="lbl">收起</span></button></div>
   <h2>当月阅读情况与分析</h2>
   <p class="lead">统计数字与摘录精选来自当月接口；主题观察由助手起草、待作者审定，网站不替读者下结论。</p>
   <div class="monthly-layout">
@@ -855,13 +1021,31 @@ def build_html(data: dict) -> str:
 </section>
 
 <section id="graph-view">
-  <div class="eyebrow">06 / KNOWLEDGE GRAPH · 图谱联动</div>
+  <div class="sec-bar"><div class="eyebrow">06 / KNOWLEDGE GRAPH · 图谱联动</div>
+    <button class="sec-toggle" type="button" aria-expanded="true"><span class="chev"></span><span class="lbl">收起</span></button></div>
   <h2>从阅读到基础知识图谱</h2>
   <p class="lead">书单与摘录表已预留「主题标签 / 有效资产」字段，待与「01 AI时代的基础知识图谱学习」确定标签体系后，把可复用的概念、观点与方法挂接到对应节点。此处不预填未经整理的标签。</p>
   <div class="metrics" style="grid-template-columns:repeat(3,1fr)">
     <div class="metric"><div class="k">可联动书目</div><div class="v">{data['meta']['shelfTotal']}</div><div class="u">来自书单台账</div></div>
     <div class="metric"><div class="k">可联动摘录</div><div class="v">{data['meta']['totalExcerpts']}</div><div class="u">来自摘录库</div></div>
     <div class="metric"><div class="k">标签体系</div><div class="v">待建</div><div class="u">飞书底座字段已就绪</div></div>
+  </div>
+</section>
+
+<section id="trace-view" data-default-collapsed="1">
+  <div class="sec-bar"><div class="eyebrow">07 / VISITOR TRACE · 访客痕迹（站主）</div>
+    <button class="sec-toggle" type="button" aria-expanded="false"><span class="chev"></span><span class="lbl">展开</span></button></div>
+  <div class="trace-panel">
+    <h2>来访者留下的痕迹</h2>
+    <p class="lead" style="margin-bottom:12px">翻页、纸条、带走摘录都会记在这里，可按时间导出给站主。未接入回传服务时，记录只保存在当前浏览器；接入后互动发生即自动上报。</p>
+    <div class="num" id="trace-status" style="font-size:11px;color:var(--ink-soft);margin-bottom:14px"></div>
+    <div class="metrics" style="grid-template-columns:repeat(3,1fr)" id="trace-summary"></div>
+    <ul class="trace-list" id="trace-list"></ul>
+    <div class="row">
+      <button class="btn btn-toggle" id="trace-export" type="button">导出 JSON</button>
+      <button class="btn btn-toggle" id="trace-copy" type="button">复制文本</button>
+      <span class="num" style="font-size:10px;color:var(--ink-faint);margin-left:auto">不采集身份信息 · 不含阅读统计</span>
+    </div>
   </div>
 </section>
 </main>
@@ -880,7 +1064,7 @@ def build_html(data: dict) -> str:
     </div>
   </div>
 </div>
-<footer><div class="wrap">沉安的阅读记录 · 唯一数据源来自微信读书同步 · 生成时间 {html.escape(data['meta']['generatedAt'])} · 全部条目按作者设定公开</div></footer>
+<footer><div class="wrap">梅庵读记 · 唯一数据源来自微信读书同步 · 生成时间 {html.escape(data['meta']['generatedAt'])} · 全部条目按作者设定公开　<a href="#trace-view">访客痕迹（站主）</a></div></footer>
 <script>window.__READING_DATA__ = {payload};</script>
 <script>{JS}</script>
 </body>
