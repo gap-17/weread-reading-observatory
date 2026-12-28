@@ -210,7 +210,12 @@ CSS = r"""
   --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
 }
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
+html{scroll-behavior:smooth;max-width:100%}
+/* 防横向溢出：任何列/卡片不得被大号数字或长标题撑破 */
+body{max-width:100%;overflow-x:clip}
+h1,h2,h3,p,.note,.u,.v,.metric,.card,.panel-head{min-width:0;overflow-wrap:anywhere}
+canvas,blockquote,textarea,input,select{max-width:100%}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 /* 宣纸底：极淡纤维噪点 + 暖色渐变，无外部图片依赖 */
 body{margin:0;color:var(--ink);font-family:var(--sans);
   font-size:14px;line-height:1.7;-webkit-font-smoothing:antialiased;
@@ -233,10 +238,11 @@ header{position:sticky;top:0;z-index:20;background:rgba(242,237,227,.82);
 .head-in{display:flex;align-items:center;justify-content:space-between;height:64px}
 .brand{font-family:var(--serif);font-size:18px;letter-spacing:.06em;font-weight:600}
 .brand small{display:block;font-family:var(--mono);font-size:10px;color:var(--ink-faint);letter-spacing:.12em;font-weight:400}
-nav{display:flex;gap:26px;font-size:13px}
-nav a{border:0;padding:6px 0;color:var(--ink-soft)}
-nav a.active,nav a:hover{color:var(--ink);border-bottom:1px solid var(--accent)}
-section{padding:52px 0;border-bottom:.5px solid var(--line);transition:padding .38s cubic-bezier(.32,.72,0,1)}
+nav{display:flex;gap:26px;font-size:13px;flex-wrap:wrap}
+nav a{border:0;display:inline-flex;align-items:center;min-height:44px;padding:0 2px;color:var(--ink-soft);
+  border-bottom:1px solid transparent;transition:color .2s,border-color .2s}
+nav a.active,nav a:hover{color:var(--accent);border-bottom:1px solid var(--accent)}
+section{padding:52px 0;border-bottom:.5px solid var(--line);transition:padding .38s cubic-bezier(.32,.72,0,1);scroll-margin-top:76px}
 section:last-of-type{border-bottom:0}
 section.collapsed{padding:24px 0}
 /* 章节收起/展开：胶囊控件 + 44px 触控热区（HIG） */
@@ -265,7 +271,7 @@ section.collapsed h2,section.collapsed h1{font-size:20px;margin:6px 0 0}
 .flip-passage .p-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;
   font-family:var(--mono);font-size:10px;color:var(--ink-faint)}
 .flip-passage .p-again{border:0;background:none;color:var(--accent);cursor:pointer;
-  font-family:var(--mono);font-size:10px;padding:4px 0}
+  font-family:var(--mono);font-size:10px;padding:4px 14px;min-height:44px}
 .book-page.focus-highlight{animation:focus-pulse 1.5s ease-out}
 @keyframes focus-pulse{0%,100%{box-shadow:2px 3px 0 rgba(38,34,28,.05)}30%{box-shadow:0 0 0 3px rgba(143,59,46,.22),0 0 26px rgba(143,59,46,.14)}}
 .trace-panel{background:rgba(255,253,248,.6);border:.5px solid var(--line-strong);padding:22px 24px}
@@ -276,23 +282,37 @@ section.collapsed h2,section.collapsed h1{font-size:20px;margin:6px 0 0}
   transition-duration:.01ms!important;scroll-behavior:auto!important}}
 .eyebrow{font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--ink-faint);text-transform:uppercase}
 .page-head{display:flex;justify-content:space-between;align-items:flex-start}
-.seal{font-family:var(--serif);font-size:11px;line-height:1.2;letter-spacing:.16em;color:var(--accent);
-  border:1px solid var(--accent);padding:7px 5px;writing-mode:vertical-rl;
-  transform:rotate(-3deg);opacity:.8;user-select:none}
-h1{font-family:var(--serif);font-size:44px;line-height:1.28;letter-spacing:.02em;font-weight:600;margin:18px 0 12px}
-h2{font-family:var(--serif);font-size:26px;font-weight:600;margin:10px 0 6px;letter-spacing:.03em}
+/* 印章固定在章节左侧，与右侧「收起」控件拉开距离，不再抢位 */
+.seal{font-family:var(--serif);font-size:10px;line-height:1.15;letter-spacing:.14em;color:var(--accent);
+  border:1px solid var(--accent);padding:5px 3px;writing-mode:vertical-rl;
+  transform:rotate(-2deg);opacity:.72;user-select:none;flex:none}
+h1{font-family:var(--serif);font-size:clamp(26px,4.4vw,44px);line-height:1.28;letter-spacing:.02em;font-weight:600;margin:18px 0 12px}
+h2{font-family:var(--serif);font-size:clamp(21px,2.6vw,26px);font-weight:600;margin:10px 0 6px;letter-spacing:.03em}
 h3{font-family:var(--serif);font-size:17px;font-weight:600;margin:0 0 6px}
 .lead{color:var(--ink-soft);max-width:660px;margin:0 0 34px}
+/* 叙事动线：先读了什么 → 翻到一句原文 → 留下一句自己的话 */
+.story-path{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin:-10px 0 30px;
+  font-family:var(--serif);font-size:13px;color:var(--ink-soft)}
+.story-path a{display:inline-flex;align-items:center;min-height:44px;padding:0 2px;border-bottom:.5px solid var(--accent);color:var(--ink)}
+.story-path a:hover{color:var(--accent)}
+.story-path .sep{font-family:var(--mono);color:var(--ink-faint);font-size:11px}
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .rule{height:.5px;background:var(--line);margin:34px 0}
-.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:0;border-top:.5px solid var(--line-strong);border-bottom:.5px solid var(--line-strong)}
-.metric{padding:22px 20px 20px 0;border-right:.5px solid var(--line)}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-top:.5px solid var(--line-strong);border-bottom:.5px solid var(--line-strong)}
+.metrics-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.metric{padding:22px 16px 20px 0;border-right:.5px solid var(--line);min-width:0}
 .metric:last-child{border-right:0}
 .metric .k{font-size:11px;color:var(--ink-faint);letter-spacing:.08em}
-.metric .v{font-family:var(--mono);font-size:30px;letter-spacing:-.02em;margin:6px 0 2px}
-.metric .u{font-size:11px;color:var(--ink-soft)}
-.panel-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:18px}
-.panel-head .note{font-size:11px;color:var(--ink-faint);font-family:var(--mono)}
+.metric .v{font-family:var(--mono);font-size:clamp(19px,2.8vw,30px);letter-spacing:-.02em;margin:6px 0 2px;
+  overflow-wrap:anywhere;line-height:1.25}
+.metric .u{font-size:11px;color:var(--ink-soft);line-height:1.5}
+.panel-head{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 14px;margin-bottom:18px}
+.panel-head .note{font-size:11px;color:var(--ink-faint);font-family:var(--mono);min-width:0;overflow-wrap:anywhere}
+/* 页脚数据说明：审计口径下沉，不占开场呼吸感 */
+.data-note{margin-top:18px;border-top:.5px solid var(--line);padding-top:14px}
+.data-note summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--ink-soft);font-family:var(--mono);font-size:10px;letter-spacing:.06em}
+.data-note summary:hover{color:var(--accent)}
+.data-note p{margin:0 0 8px;max-width:900px;line-height:1.9}
 .grid-2{display:grid;grid-template-columns:1.35fr 1fr;gap:48px}
 .calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
 .cal-h{font-family:var(--mono);font-size:10px;color:var(--ink-faint);text-align:center;padding-bottom:4px}
@@ -318,9 +338,9 @@ h3{font-family:var(--serif);font-size:17px;font-weight:600;margin:0 0 6px}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:22px 0 26px;
   border-top:.5px solid var(--line);border-bottom:.5px solid var(--line);padding:14px 0}
 input,select{background:var(--paper-2);border:.5px solid var(--line-strong);color:var(--ink);
-  padding:7px 10px;font-family:var(--sans);font-size:12px;outline:none;border-radius:0}
+  padding:7px 10px;min-height:44px;font-family:var(--sans);font-size:12px;outline:none;border-radius:0}
 input:focus,select:focus{border-color:var(--accent)}
-input[type=search]{min-width:210px}
+input[type=search]{min-width:180px;flex:0 1 220px}
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line)}
 .card{background:var(--paper-2);padding:18px 18px 16px;min-height:158px;display:flex;flex-direction:column}
 .card .top{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--ink-faint);margin-bottom:8px}
@@ -355,8 +375,10 @@ body.layout-h .excerpt .src{grid-column:1;grid-row:3;margin:0 0 14px}
 body.layout-h .visitor-line{grid-column:1;grid-row:4}
 #month-featured .excerpt blockquote{max-height:260px;min-height:170px;font-size:16px}
 .btn{background:transparent;border:.5px solid var(--line-strong);color:var(--ink);padding:9px 18px;
-  font-size:12px;cursor:pointer;font-family:var(--sans);transition:all .2s}
+  min-height:44px;font-size:12px;cursor:pointer;font-family:var(--sans);transition:all .2s}
 .btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn:focus-visible,.act:focus-visible,.sec-toggle:focus-visible,nav a:focus-visible,summary:focus-visible,
+input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .center{text-align:center;margin-top:28px}
 .monthly-layout{display:grid;grid-template-columns:1fr 1fr;gap:48px}
 .top-list{list-style:none;padding:0;margin:0}
@@ -394,7 +416,7 @@ body.layout-h .visitor-line{grid-column:1;grid-row:4}
 .book-progress .ticks{flex:1}
 .book-progress .pct{font-family:var(--mono);font-size:11px;color:var(--accent)}
 .book-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
-.act{font-size:11px;padding:6px 11px;border:.5px solid var(--line-strong);background:transparent;color:var(--ink);
+.act{font-size:11px;padding:6px 12px;min-height:44px;border:.5px solid var(--line-strong);background:transparent;color:var(--ink);
   cursor:pointer;transition:all .2s;font-family:var(--sans)}
 .act:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
 .act.primary{border-color:var(--accent);color:var(--accent)}
@@ -408,7 +430,7 @@ body.layout-h .visitor-line{grid-column:1;grid-row:4}
   width:34px;height:10px;background:rgba(140,59,44,.14);border:.5px solid rgba(140,59,44,.2)}
 .slip .txt{font-family:var(--serif);font-size:13px;line-height:1.8;white-space:pre-wrap;word-break:break-word}
 .slip .foot{display:flex;justify-content:space-between;font-family:var(--mono);font-size:9px;color:#8a7c62;margin-top:6px}
-.slip .del{border:0;background:none;color:#8a7c62;cursor:pointer;font-size:10px;padding:0}
+.slip .del{border:0;background:none;color:#8a7c62;cursor:pointer;font-size:10px;padding:10px 0;min-height:44px}
 .slip-form{margin-top:10px;display:none}
 .slip-form.open{display:block}
 .slip-form textarea{width:100%;min-height:62px;background:#f9efd6;border:.5px solid rgba(140,110,60,.4);
@@ -422,7 +444,8 @@ body.layout-h .visitor-line{grid-column:1;grid-row:4}
   max-height:92vh;display:grid;grid-template-columns:1fr 340px;overflow:hidden;box-shadow:0 18px 60px rgba(24,20,14,.28)}
 .modal-head{grid-column:1 / -1;display:flex;justify-content:space-between;align-items:center;
   padding:14px 20px;border-bottom:.5px solid var(--line-strong);font-family:var(--serif);font-size:15px}
-.modal-head button{border:0;background:none;font-size:20px;cursor:pointer;color:var(--ink-soft);line-height:1}
+.modal-head button{border:0;background:none;font-size:20px;cursor:pointer;color:var(--ink-soft);line-height:1;
+  min-width:44px;min-height:44px}
 .modal-pick{padding:16px 18px;overflow:auto;max-height:calc(92vh - 56px)}
 .modal-pick .hint{font-size:11px;color:var(--ink-faint);margin-bottom:12px}
 .pick-item{border-top:.5px solid var(--line);padding:11px 8px;cursor:pointer;transition:background .15s}
@@ -438,16 +461,30 @@ body.layout-h .visitor-line{grid-column:1;grid-row:4}
 .blank-area .save{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-family:var(--mono);font-size:10px;color:var(--ink-faint)}
 footer{padding:40px 0 60px;font-family:var(--mono);font-size:10px;color:var(--ink-faint);letter-spacing:.06em}
 .empty{padding:40px;text-align:center;color:var(--ink-faint);font-family:var(--serif)}
-@media(max-width:900px){.wrap{padding:0 20px}.grid-2,.monthly-layout{grid-template-columns:1fr;gap:32px}
-  .cards{grid-template-columns:repeat(2,1fr)}.excerpts{grid-template-columns:1fr}
-  .metrics{grid-template-columns:repeat(2,1fr)}.metric:nth-child(2){border-right:0}
-  h1{font-size:32px}nav{gap:14px;font-size:12px}}
-@media(max-width:560px){.cards{grid-template-columns:1fr}.head-in{height:auto;padding:12px 0;flex-direction:column;align-items:flex-start;gap:10px}
-  .excerpt{grid-template-columns:1fr;grid-template-rows:auto auto auto auto}
+@media(max-width:900px){body::before{display:none}.wrap{padding:0 24px}.grid-2,.monthly-layout{grid-template-columns:1fr;gap:32px}
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}.excerpts{grid-template-columns:1fr}
+  .metrics,.metrics-3{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .metric:nth-child(2){border-right:0}
+  .metric .v{font-size:clamp(18px,4.6vw,26px)}h1{font-size:clamp(28px,5vw,32px)}
+  nav{gap:4px 14px;font-size:12px}.reading-grid{grid-template-columns:minmax(0,1fr)}
+  .modal-in{grid-template-columns:minmax(0,1fr)}.modal-preview{border-left:0;border-top:.5px solid var(--line)}
+  input[type=search]{flex:1 1 160px;min-width:0}}
+@media(max-width:560px){.wrap{padding:0 18px}section{padding:34px 0}
+  .cards{grid-template-columns:minmax(0,1fr)}
+  .head-in{height:auto;padding:10px 0 4px;flex-direction:column;align-items:flex-start;gap:6px}
+  nav{gap:0 10px}.seal{display:none}
+  .metrics,.metrics-3{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .metrics-3 .metric:last-child{grid-column:1 / -1;border-right:0;border-top:.5px solid var(--line)}
+  .metric{padding:14px 10px 14px 0}.metric .v{font-size:clamp(17px,5vw,22px)}
+  .btn,.sec-toggle,.dl-btn{padding-left:12px;padding-right:12px}
+  .trace-panel{padding:18px 14px}
+  .excerpt{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto auto}
   .excerpt blockquote{grid-column:1;grid-row:2;writing-mode:horizontal-tb;max-height:none;min-height:0;
     border:0;background:none;padding:0;margin:14px 0;font-size:16px}
   .excerpt .src{grid-column:1;grid-row:3;margin:0 0 14px}
-  .visitor-line{grid-column:1;grid-row:4}}
+  .visitor-line{grid-column:1;grid-row:4}
+  .book-page{grid-template-columns:34px minmax(0,1fr)}.book-leaf{padding:14px 12px}
+  .modal-in{max-height:94vh}.modal-pick,.modal-preview{max-height:none}}
 """
 
 
@@ -463,7 +500,7 @@ function initCollapsible(){
   try{ saved = JSON.parse(localStorage.getItem(COLLAPSE_KEY)) || {}; }catch(e){}
   document.querySelectorAll('main section').forEach(sec=>{
     const bar = sec.querySelector('.sec-bar'); if(!bar) return;
-    const body = document.createElement('div'); body.className = 'sec-body';
+    const body = document.createElement('div'); body.className = 'sec-body'; body.id = 'body-' + sec.id;
     [...sec.childNodes].forEach(n=>{ if(n !== bar) body.appendChild(n); });
     sec.appendChild(body);
     const btn = bar.querySelector('.sec-toggle'), lbl = btn.querySelector('.lbl');
@@ -485,6 +522,33 @@ function initCollapsible(){
       if(target && target._setCollapsed) target._setCollapsed(false);
     });
   });
+}
+
+/* ---------- 导航当前位置：滚动监听 + 点击即时反馈 ---------- */
+function initNavActive(){
+  const links = [...document.querySelectorAll('header nav a[href^="#"]')];
+  const sections = links.map(a=>document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  const mark = (id)=>{
+    links.forEach(a=>{
+      const on = a.getAttribute('href') === '#' + id;
+      a.classList.toggle('active', on);
+      if(on) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current');
+    });
+  };
+  if(!sections.length) return;
+  let ticking = false;
+  const update = ()=>{
+    ticking = false;
+    const line = window.scrollY + Math.max(120, window.innerHeight * 0.28);
+    let cur = sections[0];
+    for(const s of sections){ if(s.offsetTop <= line) cur = s; }
+    if(window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) cur = sections[sections.length-1];
+    mark(cur.id);
+  };
+  window.addEventListener('scroll', ()=>{ if(!ticking){ ticking = true; requestAnimationFrame(update); } }, {passive:true});
+  window.addEventListener('resize', update, {passive:true});
+  links.forEach(a=>a.addEventListener('click', ()=>mark(a.getAttribute('href').slice(1))));
+  update();
 }
 
 /* ---------- 访客痕迹：本地汇总 + 可选回传（未配置端点不假称已上传） ---------- */
@@ -509,7 +573,7 @@ function renderTracePanel(){
   const list = LS.get(TRACE_KEY, []);
   $('#trace-status').textContent = D.traceEndpoint
     ? '自动回传已开启：互动将实时发送至站主登记的接收端点。'
-    : '访客互动先记在本机浏览器；点下方「寄到站主的飞书」，会自动复制汇总并打开飞书表单，粘贴提交即写入站主多维表格。';
+    : '互动先记在本机；点「给站主留一句」会复制汇总并打开飞书表单，粘贴提交即可。';
   const cnt = {};
   for(const r of list) cnt[r.type] = (cnt[r.type]||0)+1;
   $('#trace-summary').innerHTML = [
@@ -533,7 +597,7 @@ function renderDashboard(){
   $('#m-duration').textContent = M.totalDuration;
   $('#m-days').textContent = Y.readDays;
   $('#m-excerpts').textContent = M.totalExcerpts;
-  $('#m-sub').textContent = `截至 ${M.generatedAt} · ${M.chapterResolved}/${M.totalExcerpts} 条摘录带章节坐标 · 公开范围已排除 ${M.excludedBooks} 本个人导入文档及其 ${M.excludedExcerpts} 条摘录 · 数字来自微信读书接口`;
+  $('#m-sub').textContent = '从微信读书同步来的阅读痕迹：读过的书、划过的线、停下来的时刻，都摆在这里。';
 
   // 日历矩阵
   const first = Y.days[0].date;
@@ -541,7 +605,7 @@ function renderDashboard(){
   const offset = new Date(y, mo-1, 1).getDay(); // 周日起
   const heads = ['日','一','二','三','四','五','六'];
   let cal = heads.map(h=>`<div class="cal-h">${h}</div>`).join('');
-  for(let i=0;i<offset;i++) cal += '<div class="cal-blank"></div>';
+  for(let i=0;i<offset;i++) cal += '<div class="cal-cell blank"></div>';
   for(const d of Y.days){
     const s = d.seconds;
     let lv = 'l0';
@@ -572,11 +636,12 @@ function renderDashboard(){
   // TOP5
   $('#top-books').innerHTML = Y.topBooks.map((b,i)=>`
     <li><span>${String(i+1).padStart(2,'0')} &nbsp;${esc(b.title)}</span><span class="n">${esc(b.duration)}</span></li>`).join('');
-  $('#month-hero').innerHTML = `${esc(Y.month)} · 有效阅读 ${Y.readDays} 天 · 累计 ${esc(Y.totalDuration)} · 日均 ${esc(Y.dayAverageDuration)} · 环比 ${Y.comparePercent>0?'+':''}${Y.comparePercent}%`;
+  $('#month-hero').innerHTML = `${esc(Y.month)} · 有效阅读 ${Y.readDays} 天 · 本月累计 ${esc(Y.totalDuration)} · 日均 ${esc(Y.dayAverageDuration)} · 环比 ${Y.comparePercent>0?'+':''}${Y.comparePercent}%`;
 }
 
-/* ---------- 书架索引卡 ---------- */
-let shelfState = {q:'', cat:'', st:'', sort:'date'};
+/* ---------- 书架索引卡（渐进披露，每次 24 条） ---------- */
+const SHELF_STEP = 24;
+let shelfState = {q:'', cat:'', st:'', sort:'date', shown: SHELF_STEP};
 function renderShelf(){
   const cats = [...new Set(D.catalog.map(b=>b.category))].sort();
   const catSel = $('#f-cat');
@@ -592,8 +657,8 @@ function renderShelf(){
     if(shelfState.sort==='title') return a.title.localeCompare(b.title,'zh');
     return (b.readDate||'').localeCompare(a.readDate||'');
   });
-  $('#shelf-count').textContent = `${rows.length} / ${D.catalog.length} 条`;
-  $('#shelf').innerHTML = rows.length ? rows.map((b,i)=>{
+  $('#shelf-count').textContent = `显示 ${Math.min(shelfState.shown, rows.length)} / ${rows.length} 条（共 ${D.catalog.length} 条）`;
+  $('#shelf').innerHTML = rows.length ? rows.slice(0, shelfState.shown).map((b,i)=>{
     let ticks = '';
     if(b.progress !== null){
       const on = Math.round(b.progress/10);
@@ -605,6 +670,8 @@ function renderShelf(){
       <div class="foot"><div class="ticks">${ticks}</div><span>${b.progress!==null?b.progress+'%':''} ${b.excerptCount?('· '+b.excerptCount+'摘'):''}</span></div>
       <div class="foot" style="margin-top:8px"><span>${esc(b.readDate||'')}</span><span>${esc(b.readingDuration)}${b.state==='在读'?`<a class="jump-link" href="#r-${esc(b.id)}">去催读</a>`:''}</span></div></article>`;
   }).join('') : '<div class="empty">没有匹配的条目</div>';
+  $('#s-more').style.display = rows.length > shelfState.shown ? '' : 'none';
+  $('#s-more').textContent = `继续展开书架（余 ${Math.max(0, rows.length - shelfState.shown)} 条）`;
 }
 
 /* ---------- 摘录流 ---------- */
@@ -627,7 +694,7 @@ function renderExcerpts(){
     <article class="excerpt"><div class="coord"><span>${esc(x.date||'日期未返回')}</span><span>${esc(x.chapter)}</span></div>
       <blockquote>${esc(x.text)}</blockquote>
       <div class="src">——《${esc(x.book)}》</div>
-      <div class="visitor-line"><span>读到这里，你想起什么</span><textarea data-note="${esc(x.id)}" placeholder="留一行自己的批注（仅保存在本机浏览器）"></textarea></div>
+      <div class="visitor-line"><span>读到这里，你想起什么</span><textarea data-note="${esc(x.id)}" aria-label="对这条摘录写下批注" placeholder="留一行自己的批注（仅保存在本机浏览器）"></textarea></div>
     </article>`).join('') : '<div class="empty">没有匹配的摘录</div>';
   $('#e-more').style.display = rows.length > exState.shown ? '' : 'none';
   restoreNotes('#excerpts');
@@ -639,7 +706,7 @@ function renderMonthly(){
   const share = Y.preferCategory.reduce((a,b)=>a+b.seconds,0);
   const topCats = Y.preferCategory.slice(0,3).map(c=>c.title).join('、');
   const longest = Y.topBooks[0] ? Y.topBooks[0].title : '';
-  const obs = `这个月的阅读几乎是一场关于${topCats}的连续散步：${esc(Y.readBooks)}、${esc(Y.finishedBooks)}，有效阅读 ${Y.readDays} 天，累计 ${esc(Y.totalDuration)}，日均 ${esc(Y.dayAverageDuration)}，比上一期多了 ${Y.comparePercent}%。投入最久的是《${esc(longest)}》，书架上「读完」的条目仍是少数——许多书停在半途，像未拆完的信。数字能说明节奏，却解释不了为什么在某个夜晚读得格外久；这一部分，留给写下批注的人自己补全。`;
+  const obs = `这个月的阅读几乎是一场关于${topCats}的连续散步：${esc(Y.readBooks)}、${esc(Y.finishedBooks)}，有效阅读 ${Y.readDays} 天，本月累计 ${esc(Y.totalDuration)}，日均 ${esc(Y.dayAverageDuration)}，比上一期多了 ${Y.comparePercent}%。投入最久的是《${esc(longest)}》，书架上「读完」的条目仍是少数——许多书停在半途，像未拆完的信。数字能说明节奏，却解释不了为什么在某个夜晚读得格外久；这一部分，留给写下批注的人自己补全。`;
   $('#month-observation').innerHTML = `<p>${obs}</p>`;
   $('#month-featured').innerHTML = Y.featuredExcerpts.map(x=>`
     <article class="excerpt"><div class="coord"><span>${esc(x.date)}</span><span>${esc(x.chapter)}</span></div>
@@ -664,10 +731,11 @@ document.addEventListener('change', e=>{
 });
 
 /* ---------- 事件绑定 ---------- */
-$('#f-q').addEventListener('input', e=>{ shelfState.q=e.target.value.toLowerCase(); renderShelf(); });
-$('#f-cat').addEventListener('change', e=>{ shelfState.cat=e.target.value; renderShelf(); });
-$('#f-st').addEventListener('change', e=>{ shelfState.st=e.target.value; renderShelf(); });
-$('#f-sort').addEventListener('change', e=>{ shelfState.sort=e.target.value; renderShelf(); });
+$('#f-q').addEventListener('input', e=>{ shelfState.q=e.target.value.toLowerCase(); shelfState.shown=SHELF_STEP; renderShelf(); });
+$('#f-cat').addEventListener('change', e=>{ shelfState.cat=e.target.value; shelfState.shown=SHELF_STEP; renderShelf(); });
+$('#f-st').addEventListener('change', e=>{ shelfState.st=e.target.value; shelfState.shown=SHELF_STEP; renderShelf(); });
+$('#f-sort').addEventListener('change', e=>{ shelfState.sort=e.target.value; shelfState.shown=SHELF_STEP; renderShelf(); });
+$('#s-more').addEventListener('click', ()=>{ shelfState.shown += SHELF_STEP; renderShelf(); });
 $('#e-q').addEventListener('input', e=>{ exState.q=e.target.value.toLowerCase(); exState.shown=24; renderExcerpts(); });
 $('#e-book').addEventListener('change', e=>{ exState.book=e.target.value; exState.shown=24; renderExcerpts(); });
 $('#e-year').addEventListener('change', e=>{ exState.year=e.target.value; exState.shown=24; renderExcerpts(); });
@@ -675,11 +743,13 @@ $('#e-more').addEventListener('click', ()=>{ exState.shown += 24; renderExcerpts
 const modeBtn = $('#e-mode');
 if(localStorage.getItem('weread-layout') === 'horizontal'){
   document.body.classList.add('layout-h'); modeBtn.textContent = '切换竖排';
+  modeBtn.setAttribute('aria-pressed', 'true');
 }
 modeBtn.addEventListener('click', ()=>{
   const isH = document.body.classList.toggle('layout-h');
   localStorage.setItem('weread-layout', isH ? 'horizontal' : 'vertical');
   modeBtn.textContent = isH ? '切换竖排' : '切换横排';
+  modeBtn.setAttribute('aria-pressed', isH ? 'true' : 'false');
 });
 const myBox = $('#my-reading');
 myBox.value = localStorage.getItem('weread-monthly-'+D.monthly.month) || '';
@@ -791,7 +861,7 @@ $('#reading').addEventListener('click', e=>{
       time: now.toTimeString().slice(0,5)});
     LS.set('weread-slips-'+id, slips); pushTrace('slip', id, {text:txt.slice(0,140)}); renderReading();
     const smsg = $('#fm-'+id);
-    if(smsg) smsg.textContent = '纸条已夹好 · 想让站主看到，可到页脚「寄到站主的飞书」';
+    if(smsg) smsg.textContent = '纸条已夹好 · 想让站主看到，点「给站主留一句」';
   }else if(act==='slip-del'){
     const slips = getSlips(id).filter(s=>s.id!==btn.dataset.sid);
     LS.set('weread-slips-'+id, slips); renderReading();
@@ -865,16 +935,18 @@ function openExModal(bookId){
   modalBook = bookId;
   const book = D.catalog.find(b=>b.id===bookId), list = exByBook[bookId] || [];
   $('#ex-modal-title').textContent = `带走一句 · 《${book?book.title:''}》`;
-  $('#ex-pick-list').innerHTML = list.map((x,i)=>`<div class="pick-item ${i===0?'sel':''}" data-ex="${i}">
+  $('#ex-pick-list').innerHTML = list.map((x,i)=>`<div class="pick-item ${i===0?'sel':''}" role="button" tabindex="0" data-ex="${i}" aria-label="选择第 ${i+1} 条摘录">
     <div class="p-txt">${esc(x.text)}</div><div class="p-meta">${esc(x.date)} · ${esc(x.chapter)}</div></div>`).join('');
   $('#ex-modal').classList.add('open');
   if(list.length) selectEx(list[0], 0);
 }
-$('#ex-pick-list').addEventListener('click', e=>{
+function pickFromEvent(e){
   const item = e.target.closest('.pick-item'); if(!item) return;
   const list = exByBook[modalBook] || [];
   selectEx(list[Number(item.dataset.ex)], Number(item.dataset.ex));
-});
+}
+$('#ex-pick-list').addEventListener('click', pickFromEvent);
+$('#ex-pick-list').addEventListener('keydown', e=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); pickFromEvent(e); } });
 $('#ex-close').addEventListener('click', ()=>$('#ex-modal').classList.remove('open'));
 $('#ex-modal').addEventListener('click', e=>{ if(e.target.id==='ex-modal') $('#ex-modal').classList.remove('open'); });
 document.addEventListener('keydown', e=>{ if(e.key==='Escape') $('#ex-modal').classList.remove('open'); });
@@ -925,14 +997,15 @@ function copyTextSync(txt){
     return true;
   }catch(e){ return false; }
 }
-$('#trace-feishu').addEventListener('click', ()=>{
+function sendToFeishu(){
   const txt = traceSummaryText();
   const ok = copyTextSync(txt) || (navigator.clipboard && navigator.clipboard.writeText ? (navigator.clipboard.writeText(txt).catch(()=>{}), true) : false);
   if(D.feishuFormUrl) window.open(D.feishuFormUrl, '_blank', 'noopener');
   $('#trace-status').textContent = ok
-    ? '已打开飞书表单并复制痕迹汇总：在「想留点什么？」里粘贴后提交，即写入站主飞书。'
+    ? '已打开飞书表单并复制留言汇总：在「想留点什么？」里粘贴后提交，即写入站主飞书。'
     : '已打开飞书表单；自动复制受限，请点「复制文本」后粘贴提交。';
-});
+}
+['#trace-feishu','#r-feishu','#e-feishu'].forEach(sel=>$(sel).addEventListener('click', sendToFeishu));
 $('#trace-export').addEventListener('click', ()=>{
   const blob = new Blob([JSON.stringify(LS.get(TRACE_KEY, []), null, 2)], {type:'application/json'});
   const url = URL.createObjectURL(blob), a = document.createElement('a');
@@ -946,7 +1019,7 @@ $('#trace-copy').addEventListener('click', ()=>{
   $('#trace-status').textContent = '已复制访客痕迹 JSON 到剪贴板（若浏览器限制剪贴板，请改用「导出 JSON」）。';
 });
 
-initCollapsible();
+initCollapsible(); initNavActive();
 renderDashboard(); renderShelf(); renderExcerpts(); renderMonthly(); renderReading();
 renderTracePanel();
 """
@@ -967,22 +1040,27 @@ def build_html(data: dict) -> str:
 <body>
 <header><div class="wrap head-in">
   <div class="brand">梅庵读记<small>MEIAN READING NOTES / {html.escape(y['month'])}</small></div>
-  <nav>
+  <nav aria-label="章节导航">
     <a href="#dashboard">观测台</a><a href="#shelf-view">书架索引</a><a href="#reading-view">在读催读</a>
     <a href="#excerpt-view">摘录流</a><a href="#monthly-view">月度专栏</a><a href="#graph-view">图谱联动</a>
   </nav>
 </div></header>
 
 <main class="wrap">
-<section id="dashboard">
-  <div class="sec-bar"><div class="eyebrow">01 / OBSERVATORY · 数据看板</div>
-    <div style="display:flex;align-items:center;gap:18px"><span class="seal" aria-hidden="true">梅庵读记</span>
-    <button class="sec-toggle" type="button" aria-expanded="true"><span class="chev"></span><span class="lbl">收起</span></button></div></div>
+<section id="dashboard" aria-label="01 观测台 · 数据看板">
+  <div class="sec-bar"><div style="display:flex;align-items:center;gap:14px">
+      <span class="seal" aria-hidden="true">梅庵读记</span><div class="eyebrow">01 / OBSERVATORY · 数据看板</div></div>
+    <button class="sec-toggle" type="button" aria-expanded="true" aria-controls="body-dashboard"><span class="chev" aria-hidden="true"></span><span class="lbl">收起</span></button></div>
   <h1>读过的痕迹，<br>留给自己，也留给来访者。</h1>
   <p class="lead" id="m-sub"></p>
+  <div class="story-path" aria-label="阅读路径">
+    <a href="#shelf-view">先看读了什么</a><span class="sep" aria-hidden="true">→</span>
+    <a href="#excerpt-view">翻到一句原文</a><span class="sep" aria-hidden="true">→</span>
+    <a href="{FEISHU_FORM_URL}" target="_blank" rel="noopener">留下一句自己的话</a>
+  </div>
   <div class="metrics">
     <div class="metric"><div class="k">书架条目</div><div class="v" id="m-shelf"></div><div class="u">电子书 · 有声书 · 收藏</div></div>
-    <div class="metric"><div class="k">累计阅读</div><div class="v" id="m-duration"></div><div class="u">全部书目累计时长</div></div>
+    <div class="metric"><div class="k">历史累计阅读</div><div class="v" id="m-duration"></div><div class="u">公开书目 · 全部时间累计</div></div>
     <div class="metric"><div class="k">本月有效天数</div><div class="v" id="m-days"></div><div class="u">{html.escape(y['month'])} · 日均 {html.escape(y['dayAverageDuration'])}</div></div>
     <div class="metric"><div class="k">摘录总数</div><div class="v" id="m-excerpts"></div><div class="u">原文 · 章节坐标 · 日期</div></div>
   </div>
@@ -1004,60 +1082,63 @@ def build_html(data: dict) -> str:
   </div>
 </section>
 
-<section id="shelf-view">
+<section id="shelf-view" aria-label="02 书目索引卡">
   <div class="sec-bar"><div class="eyebrow">02 / INDEX CARDS · 书目索引卡</div>
-    <button class="sec-toggle" type="button" aria-expanded="true"><span class="chev"></span><span class="lbl">收起</span></button></div>
+    <button class="sec-toggle" type="button" aria-expanded="true" aria-controls="body-shelf-view"><span class="chev" aria-hidden="true"></span><span class="lbl">收起</span></button></div>
   <h2>书架</h2>
-  <p class="lead">按分类、阅读状态、摘录数检索；每张卡的十格刻度对应进度百分比，数字全部来自同步接口。</p>
+  <p class="lead">按分类、状态或摘录数检索；每张卡的十格刻度对应进度百分比。先翻二十余张，其余慢慢展开。</p>
   <div class="toolbar">
-    <input type="search" id="f-q" placeholder="搜书名 / 作者 / 分类">
-    <select id="f-cat"><option value="">全部分类</option></select>
-    <select id="f-st"><option value="">全部状态</option><option>读完</option><option>在读</option><option>未读</option><option>有声书</option><option>收藏入口</option><option>未知</option></select>
-    <select id="f-sort"><option value="date">按最近阅读</option><option value="progress">按进度</option><option value="excerpts">按摘录数</option><option value="title">按书名</option></select>
+    <input type="search" id="f-q" placeholder="搜书名 / 作者 / 分类" aria-label="搜索书架">
+    <select id="f-cat" aria-label="按分类筛选"><option value="">全部分类</option></select>
+    <select id="f-st" aria-label="按状态筛选"><option value="">全部状态</option><option>读完</option><option>在读</option><option>未读</option><option>有声书</option><option>收藏入口</option><option>未知</option></select>
+    <select id="f-sort" aria-label="书架排序"><option value="date">按最近阅读</option><option value="progress">按进度</option><option value="excerpts">按摘录数</option><option value="title">按书名</option></select>
     <span class="num" style="margin-left:auto;font-size:11px;color:var(--ink-faint)" id="shelf-count"></span>
   </div>
   <div class="cards" id="shelf"></div>
+  <div class="center"><button class="btn" id="s-more" type="button">继续展开书架</button></div>
 </section>
 
-<section id="reading-view">
+<section id="reading-view" aria-label="03 在读催读台">
   <div class="sec-bar"><div class="eyebrow">03 / READING NOW · 在读催读台</div>
-    <button class="sec-toggle" type="button" aria-expanded="true"><span class="chev"></span><span class="lbl">收起</span></button></div>
+    <button class="sec-toggle" type="button" aria-expanded="true" aria-controls="body-reading-view"><span class="chev" aria-hidden="true"></span><span class="lbl">收起</span></button></div>
   <h2>还没读完的书，来访者可以翻一翻</h2>
-  <p class="lead">每翻一次，随机展开书里的一段原文；也可以夹一张小纸条，或挑一句摘录生成书卷图片带走。互动先留在本机「访客痕迹」，点「寄到站主的飞书」才会提交给站主，不会改动阅读统计。</p>
+  <p class="lead">翻一页，随机展开书里的一段原文；夹一张小纸条，或挑一句摘录做成书卷图片带走。想让站主看到，点「给站主留一句」即可。</p>
   <div class="toolbar">
     <span class="num" style="font-size:11px;color:var(--ink-faint)" id="reading-count"></span>
-    <input type="search" id="r-q" placeholder="搜在读书名 / 作者" style="margin-left:auto">
+    <input type="search" id="r-q" placeholder="搜在读书名 / 作者" aria-label="搜索在读条目" style="margin-left:auto">
+    <button class="btn btn-primary btn-toggle" id="r-feishu" type="button">给站主留一句 ↗</button>
   </div>
   <div class="reading-grid" id="reading"></div>
-  <div class="center"><button class="btn" id="r-more">展开全部在读</button></div>
+  <div class="center"><button class="btn" id="r-more" type="button">展开全部在读</button></div>
 </section>
 
-<section id="excerpt-view">
+<section id="excerpt-view" aria-label="04 摘录流">
   <div class="sec-bar"><div class="eyebrow">04 / MANUSCRIPT · 摘录流</div>
-    <button class="sec-toggle" type="button" aria-expanded="true"><span class="chev"></span><span class="lbl">收起</span></button></div>
+    <button class="sec-toggle" type="button" aria-expanded="true" aria-controls="body-excerpt-view"><span class="chev" aria-hidden="true"></span><span class="lbl">收起</span></button></div>
   <h2>划线与坐标</h2>
-  <p class="lead">只保留原文、章节位置与日期，不替你解释。每张卡片下方那道虚线，是留给来访者的批注位——批注默认只保存在本机浏览器，只有主动点「寄到站主的飞书」才会提交。</p>
+  <p class="lead">只保留原文、章节位置与日期，不替你解释。每张卡片下方那道虚线，是留给来访者的一行批注。</p>
   <div class="toolbar">
-    <input type="search" id="e-q" placeholder="搜摘录原文 / 书名">
-    <select id="e-book"><option value="">全部书目</option></select>
-    <select id="e-year"><option value="">全部年份</option></select>
+    <input type="search" id="e-q" placeholder="搜摘录原文 / 书名" aria-label="搜索摘录">
+    <select id="e-book" aria-label="按书目筛选"><option value="">全部书目</option></select>
+    <select id="e-year" aria-label="按年份筛选"><option value="">全部年份</option></select>
     <span class="num" style="margin-left:auto;font-size:11px;color:var(--ink-faint)" id="e-count"></span>
-    <button class="btn btn-toggle" id="e-mode" type="button">切换横排</button>
+    <button class="btn btn-toggle" id="e-mode" type="button" aria-pressed="false">切换横排</button>
+    <button class="btn btn-primary btn-toggle" id="e-feishu" type="button">给站主留一句 ↗</button>
   </div>
   <div class="excerpts" id="excerpts"></div>
-  <div class="center"><button class="btn" id="e-more">继续展开</button></div>
+  <div class="center"><button class="btn" id="e-more" type="button">继续展开</button></div>
 </section>
 
-<section id="monthly-view">
+<section id="monthly-view" aria-label="05 月度专栏">
   <div class="sec-bar"><div class="eyebrow">05 / MONTHLY COLUMN · {html.escape(y['month'])}</div>
-    <button class="sec-toggle" type="button" aria-expanded="true"><span class="chev"></span><span class="lbl">收起</span></button></div>
+    <button class="sec-toggle" type="button" aria-expanded="true" aria-controls="body-monthly-view"><span class="chev" aria-hidden="true"></span><span class="lbl">收起</span></button></div>
   <h2>当月阅读情况与分析</h2>
-  <p class="lead">统计数字与摘录精选来自当月接口；月度读数为接口原始汇总（无法按单本剥离导入文档的当日时长），书架、在读台、摘录流与本月 TOP5 已排除个人导入文档；主题观察由助手起草、待作者审定，网站不替读者下结论。</p>
+  <p class="lead">{html.escape(y['month'])} 的节奏与摘录精选；数字来自当月接口，主题观察由助手起草、待作者审定，不替读者下结论。</p>
   <div class="monthly-layout">
     <div>
       <div class="panel-head"><h3>本月读数</h3><span class="note">{html.escape(y['month'])}</span></div>
       <ul class="top-list">
-        <li><span>有效阅读</span><span class="n">{y['readDays']} 天 · 累计 {html.escape(y['totalDuration'])}</span></li>
+        <li><span>有效阅读</span><span class="n">{y['readDays']} 天 · 本月累计 {html.escape(y['totalDuration'])}</span></li>
         <li><span>日均时长</span><span class="n">{html.escape(y['dayAverageDuration'])} · 环比 {cmp_sign}{y['comparePercent']}%</span></li>
         <li><span>读过 / 读完</span><span class="n">{html.escape(y['readBooks'])} / {html.escape(y['finishedBooks'])}</span></li>
         <li><span>新增笔记</span><span class="n">{y['notesCount']} 条</span></li>
@@ -1066,7 +1147,7 @@ def build_html(data: dict) -> str:
       </ul>
       <div class="note-box"><div class="eyebrow">主题观察 · AI 初稿 / 待作者审定</div><div id="month-observation"></div></div>
       <div class="blank-area"><div class="eyebrow" style="margin-bottom:8px">你的读法 · 留给来访者</div>
-        <textarea id="my-reading" placeholder="这一个月，哪一句与你相遇？"></textarea>
+        <textarea id="my-reading" aria-label="写下你的阅读感受" placeholder="这一个月，哪一句与你相遇？"></textarea>
         <div class="save"><span>自动保存在本机浏览器</span><span>接受美学 · 阐释权交还读者</span></div></div>
     </div>
     <div>
@@ -1076,29 +1157,29 @@ def build_html(data: dict) -> str:
   </div>
 </section>
 
-<section id="graph-view">
+<section id="graph-view" data-default-collapsed="1" aria-label="06 图谱联动">
   <div class="sec-bar"><div class="eyebrow">06 / KNOWLEDGE GRAPH · 图谱联动</div>
-    <button class="sec-toggle" type="button" aria-expanded="true"><span class="chev"></span><span class="lbl">收起</span></button></div>
+    <button class="sec-toggle" type="button" aria-expanded="false" aria-controls="body-graph-view"><span class="chev" aria-hidden="true"></span><span class="lbl">展开</span></button></div>
   <h2>从阅读到基础知识图谱</h2>
-  <p class="lead">书单与摘录表已预留「主题标签 / 有效资产」字段，待与「01 AI时代的基础知识图谱学习」确定标签体系后，把可复用的概念、观点与方法挂接到对应节点。此处不预填未经整理的标签。</p>
-  <div class="metrics" style="grid-template-columns:repeat(3,1fr)">
+  <p class="lead">标签体系尚未整理，此处暂不展示主题节点；待与「01 AI时代的基础知识图谱学习」确定标签口径后再挂接，不预填未经整理的标签。</p>
+  <div class="metrics metrics-3">
     <div class="metric"><div class="k">可联动书目</div><div class="v">{data['meta']['shelfTotal']}</div><div class="u">来自书单台账</div></div>
     <div class="metric"><div class="k">可联动摘录</div><div class="v">{data['meta']['totalExcerpts']}</div><div class="u">来自摘录库</div></div>
     <div class="metric"><div class="k">标签体系</div><div class="v">待建</div><div class="u">飞书底座字段已就绪</div></div>
   </div>
 </section>
 
-<section id="trace-view" data-default-collapsed="1">
+<section id="trace-view" data-default-collapsed="1" aria-label="07 访客痕迹">
   <div class="sec-bar"><div class="eyebrow">07 / VISITOR TRACE · 访客痕迹（站主）</div>
-    <button class="sec-toggle" type="button" aria-expanded="false"><span class="chev"></span><span class="lbl">展开</span></button></div>
+    <button class="sec-toggle" type="button" aria-expanded="false" aria-controls="body-trace-view"><span class="chev" aria-hidden="true"></span><span class="lbl">展开</span></button></div>
   <div class="trace-panel">
     <h2>来访者留下的痕迹</h2>
-    <p class="lead" style="margin-bottom:12px">翻页、纸条、带走摘录都会按时间记在这里。站主的数据通道是飞书：点「寄到站主的飞书」，汇总内容会自动复制并打开飞书表单，粘贴提交后直接进入站主的访客痕迹表。</p>
+    <p class="lead" style="margin-bottom:12px">翻页、纸条、带走摘录会先记在本机浏览器；点「给站主留一句」，会复制汇总并打开飞书表单，粘贴提交后写入站主的访客痕迹表。</p>
     <div class="num" id="trace-status" style="font-size:11px;color:var(--ink-soft);margin-bottom:14px"></div>
-    <div class="metrics" style="grid-template-columns:repeat(3,1fr)" id="trace-summary"></div>
+    <div class="metrics metrics-3" id="trace-summary"></div>
     <ul class="trace-list" id="trace-list"></ul>
     <div class="row">
-      <button class="btn btn-primary" id="trace-feishu" type="button">寄到站主的飞书 ↗</button>
+      <button class="btn btn-primary" id="trace-feishu" type="button">给站主留一句 ↗</button>
       <button class="btn btn-toggle" id="trace-export" type="button">导出 JSON</button>
       <button class="btn btn-toggle" id="trace-copy" type="button">复制文本</button>
       <a class="trace-link" style="font-size:11px" href="{FEISHU_FORM_URL}" target="_blank" rel="noopener">直接打开飞书表单</a>
@@ -1108,7 +1189,7 @@ def build_html(data: dict) -> str:
 </section>
 </main>
 
-<div class="modal" id="ex-modal" role="dialog" aria-modal="true">
+<div class="modal" id="ex-modal" role="dialog" aria-modal="true" aria-labelledby="ex-modal-title">
   <div class="modal-in">
     <div class="modal-head"><span id="ex-modal-title">带走一句</span><button id="ex-close" type="button" aria-label="关闭">×</button></div>
     <div class="modal-pick">
@@ -1116,13 +1197,19 @@ def build_html(data: dict) -> str:
       <div id="ex-pick-list"></div>
     </div>
     <div class="modal-preview">
-      <canvas id="ex-canvas" width="1080" height="1440"></canvas>
+      <canvas id="ex-canvas" width="1080" height="1440" role="img" aria-label="摘录书卷图片预览"></canvas>
       <button class="dl-btn" id="ex-download" type="button">下载图片（PNG）</button>
       <div class="dl-tip">手机端可长按上方图片保存<br>再发到微信</div>
     </div>
   </div>
 </div>
-<footer><div class="wrap">梅庵读记 · 唯一数据源来自微信读书同步 · 生成时间 {html.escape(data['meta']['generatedAt'])} · 公开范围已排除 {data['meta']['excludedBooks']} 本个人导入文档及 {data['meta']['excludedExcerpts']} 条摘录　<a href="#trace-view">访客痕迹 / 给站主留痕</a>　<a class="trace-link" href="{FEISHU_FORM_URL}" target="_blank" rel="noopener">飞书留言 ↗</a></div></footer>
+<footer><div class="wrap">
+  <div>梅庵读记 · 唯一数据源来自微信读书同步 · 生成时间 {html.escape(data['meta']['generatedAt'])}　<a href="#trace-view">访客痕迹</a>　<a class="trace-link" href="{FEISHU_FORM_URL}" target="_blank" rel="noopener">给站主留一句 ↗</a></div>
+  <details class="data-note"><summary>数据说明与口径（点击展开）</summary>
+    <p>截至 {html.escape(data['meta']['generatedAt'])} 同步：{data['meta']['chapterResolved']}/{data['meta']['totalExcerpts']} 条公开摘录带章节坐标；公开范围已排除 {data['meta']['excludedBooks']} 本个人导入文档及其 {data['meta']['excludedExcerpts']} 条摘录。</p>
+    <p>时长口径分两处：「历史累计阅读」为公开书目单本时长之和（全部时间）；「本月累计」为微信读书月报接口的原始汇总，无法按单本剥离导入文档的当日时长。书架、在读台、摘录流与本月 TOP5 均已排除个人导入文档。访客翻页、纸条与批注仅存本机浏览器，主动提交飞书表单才会发送给站主。</p>
+  </details>
+</div></footer>
 <script>window.__READING_DATA__ = {payload};</script>
 <script>{JS}</script>
 </body>
@@ -1131,15 +1218,48 @@ def build_html(data: dict) -> str:
 
 
 def verify_dom_ids(page: str) -> None:
-    """构建期拦截脚本引用了不存在 DOM id 的静默渲染失败。"""
+    """构建期前置拦截：DOM id / 锚点 / aria-controls / 响应式与可访问性护栏。
+
+    把「渲染时静默中断」「手机端横向溢出」「触控热区退化」拦在构建阶段，
+    而不是等发布上线后再靠肉眼或截图发现。
+    """
     scripts = re.findall(r"<script>(.*?)</script>", page, re.S)
     if not scripts:
         raise RuntimeError("页面缺少前端脚本")
+    script = scripts[-1]
+    # JS 动态生成的 id（body-<section id>）按对应 section 校验
     defined = set(re.findall(r'id="([^"]+)"', page))
-    used = set(re.findall(r"\$\('#([A-Za-z0-9_-]+)'\)", scripts[-1]))
+    section_ids = set(re.findall(r'<section id="([^"]+)"', page))
+    defined |= {'body-' + sid for sid in section_ids}
+    used = set(re.findall(r"\$\('#([A-Za-z0-9_-]+)'\)", script))
+    used |= set(re.findall(r"getElementById\('([A-Za-z0-9_-]+)'\)", script))
+    used |= set(re.findall(r'aria-controls="([^"]+)"', page))
+    used |= set(re.findall(r'href="#([A-Za-z0-9_-]+)"', page))
     missing = sorted(used - defined)
     if missing:
-        raise RuntimeError(f"脚本引用了不存在的 DOM id: {missing}")
+        raise RuntimeError(f"脚本或链接引用了不存在的 DOM id: {missing}")
+
+    style = re.search(r"<style>(.*?)</style>", page, re.S)
+    css = style.group(1) if style else ""
+    for token, why in [
+        ("minmax(0,1fr)", "网格列必须允许收缩，防止大数字撑破 390px 视口"),
+        ("clamp(", "大号指标字号需随视口收缩"),
+        ("min-height:44px", "交互控件需满足 44px 触控热区"),
+        ("overflow-x:clip", "横向溢出兜底"),
+    ]:
+        if token not in css:
+            raise RuntimeError(f"CSS 防回归护栏缺失 {token!r}：{why}")
+    if re.search(r"\.metrics[^{]*\{[^}]*repeat\(\d+,1fr\)", css):
+        raise RuntimeError("metrics 不得使用 repeat(N,1fr)，必须 minmax(0,1fr)")
+    if re.search(r'class="metrics[^"]*"[^>]*style="[^"]*repeat\(\d+,1fr\)', page):
+        raise RuntimeError("页面存在内联 repeat(N,1fr) 指标网格")
+
+    aria_count = len(re.findall(r"\baria-[a-z-]+=", page))
+    if aria_count < 30:
+        raise RuntimeError(f"可访问性属性过少（{aria_count}），请补齐 aria-label / aria-controls")
+    if re.search(r"(?<!本月)累计 \$\{esc\(Y\.totalDuration\)\}", script) or \
+       re.search(r"(?<!本月)累计 \{html\.escape\(y\['totalDuration'\]\)\}", page):
+        raise RuntimeError("时长口径回归：本月读数必须带「本月累计」时间定语")
 
 
 def main() -> None:

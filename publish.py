@@ -84,8 +84,10 @@ def main() -> None:
 
     guard_tracked_files()
     if not args.skip_build:
-        print("1/4 构建页面（含 DOM id 自检）...", flush=True)
+        print("1/4 构建页面（DOM id / 响应式护栏自检）...", flush=True)
         print(run([sys.executable, str(ROOT / "build_site.py")]).stdout.strip(), flush=True)
+        print("   390px 移动视口实测...", flush=True)
+        print(run([sys.executable, str(ROOT / "verify_layout.py")]).stdout.strip(), flush=True)
 
     expected = LOCAL_PAGE.read_bytes()
     digest = sha256(expected)[:16]
