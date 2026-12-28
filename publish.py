@@ -18,6 +18,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 SITE_URL = "https://gap-17.github.io/weread-reading-observatory/"
 LOCAL_PAGE = ROOT / "index.html"
+# 页面与按需加载资产都要逐字节校验：只校验 index.html 会漏掉摘录库 404 或旧版
+SITE_FILES = [
+    ("index.html", LOCAL_PAGE),
+    ("assets/excerpts.json", ROOT / "assets" / "excerpts.json"),
+]
 WAIT_SECONDS = 120
 INTERVAL_SECONDS = 3
 
@@ -58,21 +63,23 @@ def local_commit(message: str) -> str:
     return run(["git", "rev-parse", "--short", "HEAD"]).stdout.strip()
 
 
-def fetch_live() -> bytes:
-    req = urllib.request.Request(SITE_URL, headers={"Cache-Control": "no-cache"})
+def fetch_live(rel: str = "index.html") -> bytes:
+    url = SITE_URL if rel == "index.html" else SITE_URL + rel
+    req = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=20) as resp:
         return resp.read()
 
 
-def verify_live(expected: bytes) -> tuple[bool, str]:
-    """以用户实际打开的默认链接为准，逐字节比对，避开缓存造成的假阳性。"""
-    try:
-        live = fetch_live()
-    except Exception as exc:  # noqa: BLE001 - 轮询期间网络抖动可重试
-        return False, f"请求失败: {exc}"
-    if live == expected:
-        return True, sha256(live)[:16]
-    return False, f"仍为旧版 (live {sha256(live)[:16]} / local {sha256(expected)[:16]})"
+def verify_live(expected: dict[str, bytes]) -> tuple[bool, str]:
+    """以用户实际打开的默认链接为准，逐字节比对页面与按需资产，避开缓存造成的假阳性。"""
+    for rel, data in expected.items():
+        try:
+            live = fetch_live(rel)
+        except Exception as exc:  # noqa: BLE001 - 轮询期间网络抖动可重试
+            return False, f"{rel} 请求失败: {exc}"
+        if live != data:
+            return False, f"{rel} 仍为旧版 (live {sha256(live)[:16]} / local {sha256(data)[:16]})"
+    return True, sha256(expected["index.html"])[:16]
 
 
 def main() -> None:
@@ -89,9 +96,12 @@ def main() -> None:
         print("   390px 移动视口实测...", flush=True)
         print(run([sys.executable, str(ROOT / "verify_layout.py")]).stdout.strip(), flush=True)
 
-    expected = LOCAL_PAGE.read_bytes()
-    digest = sha256(expected)[:16]
-    print(f"2/4 本地提交... sha256={digest}", flush=True)
+    expected = {rel: path.read_bytes() for rel, path in SITE_FILES}
+    for rel, data in expected.items():
+        if not data:
+            raise RuntimeError(f"待发布文件为空: {rel}")
+    digest = sha256(expected["index.html"])[:16]
+    print(f"2/4 本地提交... index sha256={digest}（页面 {len(expected['index.html'])} B · 摘录资产 {len(expected['assets/excerpts.json'])} B）", flush=True)
     head = local_commit(args.message)
     print(f"    HEAD={head}", flush=True)
 
@@ -111,7 +121,9 @@ def main() -> None:
         ok, last = verify_live(expected)
         if ok:
             print(json.dumps({
-                "url": SITE_URL, "sha256": digest, "bytes": len(expected),
+                "url": SITE_URL, "sha256": digest,
+                "bytes": len(expected["index.html"]),
+                "assets": {rel: len(data) for rel, data in expected.items() if rel != "index.html"},
                 "commit": head, "verified": True,
             }, ensure_ascii=False, indent=2), flush=True)
             return

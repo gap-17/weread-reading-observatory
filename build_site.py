@@ -16,6 +16,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 OUT = ROOT / "index.html"
+# 摘录库按需加载：不内嵌进首屏 HTML，滚动到在读台/摘录流或触发互动时再取回
+EXCERPTS_URL = "assets/excerpts.json"
+EXCERPTS_OUT = ROOT / "assets" / "excerpts.json"
+EXCERPTS_COLS = ["id", "bookId", "book", "chapter", "chapterResolved", "text", "date"]
+# 首屏数据预算（字节）：防止以后又把几百 KB 摘录塞回内嵌 payload
+FIRST_SCREEN_BUDGET = 200_000
 # 访客痕迹：飞书公开表单（访客主动提交即写入站主 Base，无需暴露任何应用凭证）
 FEISHU_FORM_URL = "https://mcnm2ne8m42j.feishu.cn/share/base/shrcnEOEJAdZWvbNFXwjHjgz3ee"
 # 可选：若将来部署了受控中转服务，可用环境变量开启静默自动上报
@@ -158,9 +164,13 @@ def build_payload() -> dict:
     top_titles = {x["title"] for x in top_books}
     featured = sorted(month_ex, key=lambda x: (x["book"] in top_titles, x["date"]), reverse=True)[:6]
 
+    year_counts = Counter(x["date"][:4] for x in ex_rows if x["date"])
+
     return {
         "traceEndpoint": TRACE_ENDPOINT,
         "feishuFormUrl": FEISHU_FORM_URL,
+        "excerptsUrl": EXCERPTS_URL,
+        "yearCounts": dict(sorted(year_counts.items(), reverse=True)),
         "meta": {
             "generatedAt": meta["finishedAt"][:16].replace("T", " "),
             "shelfTotal": len(catalog),
@@ -341,6 +351,7 @@ input,select{background:var(--paper-2);border:.5px solid var(--line-strong);colo
   padding:7px 10px;min-height:44px;font-family:var(--sans);font-size:12px;outline:none;border-radius:0}
 input:focus,select:focus{border-color:var(--accent)}
 input[type=search]{min-width:180px;flex:0 1 220px}
+#e-book{flex:0 1 280px;max-width:280px}
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line)}
 .card{background:var(--paper-2);padding:18px 18px 16px;min-height:158px;display:flex;flex-direction:column}
 .card .top{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--ink-faint);margin-bottom:8px}
@@ -460,6 +471,36 @@ input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline
 .jump-link{font-family:var(--mono);font-size:10px;color:var(--accent);margin-left:6px}
 .blank-area .save{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-family:var(--mono);font-size:10px;color:var(--ink-faint)}
 footer{padding:40px 0 60px;font-family:var(--mono);font-size:10px;color:var(--ink-faint);letter-spacing:.06em}
+/* 顶部阅读进度：一条 2px 朱砂细线，只做提示不抢内容 */
+#read-progress{position:fixed;top:0;left:0;right:0;height:2px;transform-origin:0 50%;transform:scaleX(0);
+  background:var(--accent);opacity:.72;z-index:40;pointer-events:none;will-change:transform}
+/* 摘录流年份书脊：以年度标签代替下拉框，像翻旧刊的卷期 */
+.year-shelf{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:-10px 0 24px}
+.year-chip{min-height:44px;padding:0 13px;border:.5px solid var(--line-strong);background:rgba(255,253,248,.5);
+  color:var(--ink-soft);font-family:var(--mono);font-size:11px;letter-spacing:.04em;cursor:pointer;
+  transition:background .2s,border-color .2s,color .2s}
+.year-chip:hover{border-color:var(--accent);color:var(--accent)}
+.year-chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.year-chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* 按需加载：装订中的占位与失败重试 */
+.ex-loading{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;
+  padding:42px 12px;border-top:.5px solid var(--line-strong);font-family:var(--serif);font-size:14px;color:var(--ink-soft)}
+.ex-loading .dots{display:inline-flex;gap:5px}
+.ex-loading .dots i{width:4px;height:4px;border-radius:50%;background:var(--accent);opacity:.35;
+  animation:ink-breathe 1.2s ease-in-out infinite}
+.ex-loading .dots i:nth-child(2){animation-delay:.18s}
+.ex-loading .dots i:nth-child(3){animation-delay:.36s}
+@keyframes ink-breathe{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:.85;transform:translateY(-2px)}}
+.ex-loading .retry-btn{min-height:44px;padding:0 14px}
+.act[disabled]{opacity:.55;cursor:progress}
+/* 克制的滚动揭示（仅支持的浏览器生效，reduced-motion 直接跳过） */
+@supports (animation-timeline: view()){
+  @media (prefers-reduced-motion: no-preference){
+    #shelf .card,#reading .book-page,#excerpts .excerpt,#month-featured .excerpt{
+      animation:reveal-in linear both;animation-timeline:view();animation-range:entry 0% entry 14%}
+  }
+}
+@keyframes reveal-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .empty{padding:40px;text-align:center;color:var(--ink-faint);font-family:var(--serif)}
 @media(max-width:900px){body::before{display:none}.wrap{padding:0 24px}.grid-2,.monthly-layout{grid-template-columns:1fr;gap:32px}
   .cards{grid-template-columns:repeat(2,minmax(0,1fr))}.excerpts{grid-template-columns:1fr}
@@ -480,7 +521,7 @@ footer{padding:40px 0 60px;font-family:var(--mono);font-size:10px;color:var(--in
   .trace-panel{padding:18px 14px}
   .excerpt{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto auto}
   .excerpt blockquote{grid-column:1;grid-row:2;writing-mode:horizontal-tb;max-height:none;min-height:0;
-    border:0;background:none;padding:0;margin:14px 0;font-size:16px}
+    border:0;background:none;padding:0;margin:14px 0;font-size:16px;letter-spacing:.02em;line-height:2}
   .excerpt .src{grid-column:1;grid-row:3;margin:0 0 14px}
   .visitor-line{grid-column:1;grid-row:4}
   .book-page{grid-template-columns:34px minmax(0,1fr)}.book-leaf{padding:14px 12px}
@@ -491,6 +532,69 @@ footer{padding:40px 0 60px;font-family:var(--mono);font-size:10px;color:var(--in
 JS = r"""
 const D = window.__READING_DATA__;
 const $ = (s) => document.querySelector(s);
+
+/* ---------- 摘录库按需加载：首屏只带元数据/书目/月度，2559 条摘录滚动到附近或触发互动时再取回 ---------- */
+const EX_COLS = ['id','bookId','book','chapter','chapterResolved','text','date'];
+let exByBook = {};
+let exReady = !!(D.excerpts && D.excerpts.length);
+let exPromise = null, exError = '';
+function indexExcerpts(list){
+  exByBook = {};
+  for(const x of list){ (exByBook[x.bookId] ||= []).push(x); }
+}
+if(exReady) indexExcerpts(D.excerpts);
+function normalizeExcerpts(payload){
+  const cols = payload && payload.cols || [], rows = payload && payload.rows || [];
+  const pos = {};
+  cols.forEach((c,i)=>{ pos[c] = i; });
+  return rows.map(r=>{
+    const o = {};
+    for(const c of EX_COLS){ const i = pos[c]; o[c] = i === undefined ? '' : r[i]; }
+    o.chapterResolved = !!o.chapterResolved;
+    return o;
+  });
+}
+function loadExcerpts(){
+  if(exReady) return Promise.resolve(D.excerpts);
+  if(exPromise) return exPromise;
+  exError = '';
+  exPromise = fetch(D.excerptsUrl, {cache:'force-cache'})
+    .then(r=>{ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(j=>{
+      const list = normalizeExcerpts(j);
+      D.excerpts = list; indexExcerpts(list); exReady = true;
+      document.body.dataset.exLoaded = '1';
+      return list;
+    })
+    .catch(err=>{
+      exPromise = null;
+      exError = '摘录库暂时没取回来，可能是网络不稳或网站正在更新。';
+      throw err;
+    });
+  return exPromise;
+}
+function ensureExcerptsThen(fn){
+  if(exReady){ fn(); return; }
+  loadExcerpts().then(fn).catch(()=>renderExcerpts());
+}
+function loadingMarkup(msg){
+  const retry = exError ? '<button class="btn btn-toggle retry-btn" type="button" data-act="retry-excerpts">重新取回</button>' : '';
+  const dots = exError ? '' : '<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>';
+  return `<div class="ex-loading" role="status" aria-live="polite">${dots}<span>${esc(exError || msg)}</span>${retry}</div>`;
+}
+function initLazyExcerpts(){
+  const targets = ['#reading-view','#excerpt-view'].map(s=>$(s)).filter(Boolean);
+  const trigger = ()=>{ loadExcerpts().then(()=>renderExcerpts()).catch(()=>renderExcerpts()); };
+  if('IntersectionObserver' in window){
+    const io = new IntersectionObserver(entries=>{
+      if(entries.some(en=>en.isIntersecting)){ io.disconnect(); trigger(); }
+    }, {rootMargin:'600px 0px'});
+    targets.forEach(t=>io.observe(t));
+  }else{
+    const idle = window.requestIdleCallback || (fn=>setTimeout(fn, 2500));
+    idle(trigger);
+  }
+}
 
 /* ---------- 章节收起 / 展开（渐进增强，HIG：清晰层级 + 能动性） ---------- */
 const COLLAPSE_KEY = 'meian-collapsed-v1';
@@ -548,6 +652,22 @@ function initNavActive(){
   window.addEventListener('scroll', ()=>{ if(!ticking){ ticking = true; requestAnimationFrame(update); } }, {passive:true});
   window.addEventListener('resize', update, {passive:true});
   links.forEach(a=>a.addEventListener('click', ()=>mark(a.getAttribute('href').slice(1))));
+  update();
+}
+
+/* ---------- 顶部阅读进度线（只动 transform，不触发布局） ---------- */
+function initProgress(){
+  const bar = $('#read-progress'); if(!bar) return;
+  let raf = 0;
+  const update = ()=>{
+    raf = 0;
+    const h = document.documentElement.scrollHeight - window.innerHeight;
+    const p = h > 0 ? Math.min(1, Math.max(0, window.scrollY / h)) : 0;
+    bar.style.transform = `scaleX(${p.toFixed(4)})`;
+  };
+  const onScroll = ()=>{ if(!raf) raf = requestAnimationFrame(update); };
+  window.addEventListener('scroll', onScroll, {passive:true});
+  window.addEventListener('resize', onScroll, {passive:true});
   update();
 }
 
@@ -674,15 +794,29 @@ function renderShelf(){
   $('#s-more').textContent = `继续展开书架（余 ${Math.max(0, rows.length - shelfState.shown)} 条）`;
 }
 
-/* ---------- 摘录流 ---------- */
+/* ---------- 摘录流（摘录按需加载，加载后渲染） ---------- */
 let exState = {q:'', book:'', year:'', shown: 24};
+function renderYearChips(){
+  const box = $('#e-year');
+  if(!box || box.dataset.ready === '1') return;
+  const years = [...new Set(D.excerpts.map(x=>x.date.slice(0,4)).filter(Boolean))].sort().reverse();
+  const counts = D.yearCounts || {};
+  box.innerHTML = [`<button type="button" class="year-chip" data-year="" aria-pressed="${exState.year ? 'false' : 'true'}">全部</button>`]
+    .concat(years.map(y=>`<button type="button" class="year-chip" data-year="${esc(y)}" aria-pressed="${exState.year === y ? 'true' : 'false'}">${esc(y)} · ${counts[y] || 0}</button>`))
+    .join('');
+  box.dataset.ready = '1';
+}
 function renderExcerpts(){
+  if(!exReady){
+    $('#e-count').textContent = exError ? '未取回' : '按需加载';
+    $('#excerpts').innerHTML = loadingMarkup('摘录库正在装订，翻到这一栏时再取回…');
+    $('#e-more').style.display = 'none';
+    return;
+  }
   const books = [...new Set(D.excerpts.map(x=>x.book))].sort();
   const bSel = $('#e-book');
   if(bSel.options.length <= 1) books.forEach(b=>bSel.add(new Option(b,b)));
-  const years = [...new Set(D.excerpts.map(x=>x.date.slice(0,4)).filter(Boolean))].sort().reverse();
-  const ySel = $('#e-year');
-  if(ySel.options.length <= 1) years.forEach(y=>ySel.add(new Option(y,y)));
+  renderYearChips();
   const rows = D.excerpts.filter(x=>{
     if(exState.q && !x.text.toLowerCase().includes(exState.q) && !x.book.toLowerCase().includes(exState.q)) return false;
     if(exState.book && x.book !== exState.book) return false;
@@ -736,10 +870,17 @@ $('#f-cat').addEventListener('change', e=>{ shelfState.cat=e.target.value; shelf
 $('#f-st').addEventListener('change', e=>{ shelfState.st=e.target.value; shelfState.shown=SHELF_STEP; renderShelf(); });
 $('#f-sort').addEventListener('change', e=>{ shelfState.sort=e.target.value; shelfState.shown=SHELF_STEP; renderShelf(); });
 $('#s-more').addEventListener('click', ()=>{ shelfState.shown += SHELF_STEP; renderShelf(); });
-$('#e-q').addEventListener('input', e=>{ exState.q=e.target.value.toLowerCase(); exState.shown=24; renderExcerpts(); });
-$('#e-book').addEventListener('change', e=>{ exState.book=e.target.value; exState.shown=24; renderExcerpts(); });
-$('#e-year').addEventListener('change', e=>{ exState.year=e.target.value; exState.shown=24; renderExcerpts(); });
-$('#e-more').addEventListener('click', ()=>{ exState.shown += 24; renderExcerpts(); });
+$('#e-q').addEventListener('input', e=>{ exState.q=e.target.value.toLowerCase(); exState.shown=24; ensureExcerptsThen(renderExcerpts); });
+$('#e-book').addEventListener('change', e=>{ exState.book=e.target.value; exState.shown=24; ensureExcerptsThen(renderExcerpts); });
+$('#e-year').addEventListener('click', e=>{
+  const chip = e.target.closest('.year-chip'); if(!chip) return;
+  exState.year = chip.dataset.year || ''; exState.shown = 24;
+  ensureExcerptsThen(()=>{
+    $('#e-year').querySelectorAll('.year-chip').forEach(c=>c.setAttribute('aria-pressed', c === chip ? 'true' : 'false'));
+    renderExcerpts();
+  });
+});
+$('#e-more').addEventListener('click', ()=>{ exState.shown += 24; ensureExcerptsThen(renderExcerpts); });
 const modeBtn = $('#e-mode');
 if(localStorage.getItem('weread-layout') === 'horizontal'){
   document.body.classList.add('layout-h'); modeBtn.textContent = '切换竖排';
@@ -755,8 +896,6 @@ const myBox = $('#my-reading');
 myBox.value = localStorage.getItem('weread-monthly-'+D.monthly.month) || '';
 
 /* ---------- 03 在读催读台：翻页 / 小纸条 / 摘录图片 ---------- */
-const exByBook = {};
-for(const x of D.excerpts){ (exByBook[x.bookId] ||= []).push(x); }
 const readingBooks = D.catalog.filter(b=>b.state==='在读')
   .sort((a,b)=>(b.readDate||'').localeCompare(a.readDate||''));
 let rState = {q:'', shown:12};
@@ -773,7 +912,7 @@ function renderReading(){
   const list = rows.slice(0, rState.shown);
   $('#reading-count').textContent = `正在读 ${readingBooks.length} 本 · 其中 ${readingBooks.filter(b=>b.excerptCount>0).length} 本留有摘录`;
   $('#reading').innerHTML = list.length ? list.map(b=>{
-    const flip = getFlip(b.id), slips = getSlips(b.id), cnt = (exByBook[b.id]||[]).length;
+    const flip = getFlip(b.id), slips = getSlips(b.id), cnt = b.excerptCount || 0;
     const title = b.link ? `<a href="${esc(b.link)}" target="_blank" rel="noopener">${esc(b.title)}</a>` : esc(b.title);
     return `<article class="book-page" id="r-${esc(b.id)}">
       <div class="book-spine"><span class="spine-title">${esc(b.title)}</span></div>
@@ -815,7 +954,13 @@ function randomPassage(id, avoidText){
   }
   return pick;
 }
-function flipBook(id, auto){
+async function flipBook(id, auto){
+  if(!exReady){
+    const waiting = $('#fm-'+id);
+    if(waiting) waiting.textContent = '正在翻页，摘录还没取回…';
+    try{ await loadExcerpts(); }
+    catch(e){ if(waiting) waiting.textContent = '摘录暂时取不到，请检查网络后再点一次'; return; }
+  }
   const f = getFlip(id); f.count += 1; f.last = new Date().toISOString(); LS.set('weread-flip-'+id, f);
   const book = D.catalog.find(b=>b.id===id);
   const leaf = document.querySelector(`.book-leaf[data-book="${id}"]`);
@@ -866,8 +1011,13 @@ $('#reading').addEventListener('click', e=>{
     const slips = getSlips(id).filter(s=>s.id!==btn.dataset.sid);
     LS.set('weread-slips-'+id, slips); renderReading();
   }else if(act==='take'){
-    pushTrace('take', id); openExModal(id);
+    openExModal(id);
   }
+});
+$('#excerpts').addEventListener('click', e=>{
+  if(!e.target.closest('[data-act="retry-excerpts"]')) return;
+  renderExcerpts();
+  loadExcerpts().then(()=>renderExcerpts()).catch(()=>renderExcerpts());
 });
 $('#excerpts').addEventListener('change', e=>{
   if(e.target.tagName === 'TEXTAREA'){
@@ -931,13 +1081,20 @@ function selectEx(x, idx){
   document.querySelectorAll('#ex-pick-list .pick-item').forEach((el,i)=>el.classList.toggle('sel', i===idx));
   drawCard(x);
 }
-function openExModal(bookId){
+async function openExModal(bookId){
+  if(!exReady){
+    const msg = $('#fm-'+bookId);
+    if(msg) msg.textContent = '正在取回摘录…';
+    try{ await loadExcerpts(); }
+    catch(e){ if(msg) msg.textContent = '摘录暂时取不到，请检查网络后再点一次'; return; }
+  }
   modalBook = bookId;
   const book = D.catalog.find(b=>b.id===bookId), list = exByBook[bookId] || [];
   $('#ex-modal-title').textContent = `带走一句 · 《${book?book.title:''}》`;
   $('#ex-pick-list').innerHTML = list.map((x,i)=>`<div class="pick-item ${i===0?'sel':''}" role="button" tabindex="0" data-ex="${i}" aria-label="选择第 ${i+1} 条摘录">
     <div class="p-txt">${esc(x.text)}</div><div class="p-meta">${esc(x.date)} · ${esc(x.chapter)}</div></div>`).join('');
   $('#ex-modal').classList.add('open');
+  pushTrace('take', bookId);
   if(list.length) selectEx(list[0], 0);
 }
 function pickFromEvent(e){
@@ -1019,14 +1176,17 @@ $('#trace-copy').addEventListener('click', ()=>{
   $('#trace-status').textContent = '已复制访客痕迹 JSON 到剪贴板（若浏览器限制剪贴板，请改用「导出 JSON」）。';
 });
 
-initCollapsible(); initNavActive();
+initCollapsible(); initNavActive(); initProgress();
 renderDashboard(); renderShelf(); renderExcerpts(); renderMonthly(); renderReading();
 renderTracePanel();
+initLazyExcerpts();
 """
 
 
 def build_html(data: dict) -> str:
-    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    # 首屏只内嵌元数据、书目、月度与 6 条精选；2559 条摘录走 excerptsUrl 按需加载
+    public = {k: v for k, v in data.items() if k != "excerpts"}
+    payload = json.dumps(public, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     y = data["monthly"]
     cmp_sign = "+" if y["comparePercent"] > 0 else ""
     return f"""<!DOCTYPE html>
@@ -1038,6 +1198,7 @@ def build_html(data: dict) -> str:
 <style>{CSS}</style>
 </head>
 <body>
+<div id="read-progress" aria-hidden="true"></div>
 <header><div class="wrap head-in">
   <div class="brand">梅庵读记<small>MEIAN READING NOTES / {html.escape(y['month'])}</small></div>
   <nav aria-label="章节导航">
@@ -1120,11 +1281,11 @@ def build_html(data: dict) -> str:
   <div class="toolbar">
     <input type="search" id="e-q" placeholder="搜摘录原文 / 书名" aria-label="搜索摘录">
     <select id="e-book" aria-label="按书目筛选"><option value="">全部书目</option></select>
-    <select id="e-year" aria-label="按年份筛选"><option value="">全部年份</option></select>
     <span class="num" style="margin-left:auto;font-size:11px;color:var(--ink-faint)" id="e-count"></span>
     <button class="btn btn-toggle" id="e-mode" type="button" aria-pressed="false">切换横排</button>
     <button class="btn btn-primary btn-toggle" id="e-feishu" type="button">给站主留一句 ↗</button>
   </div>
+  <div class="year-shelf" id="e-year" role="group" aria-label="按年份筛选"></div>
   <div class="excerpts" id="excerpts"></div>
   <div class="center"><button class="btn" id="e-more" type="button">继续展开</button></div>
 </section>
@@ -1208,6 +1369,7 @@ def build_html(data: dict) -> str:
   <details class="data-note"><summary>数据说明与口径（点击展开）</summary>
     <p>截至 {html.escape(data['meta']['generatedAt'])} 同步：{data['meta']['chapterResolved']}/{data['meta']['totalExcerpts']} 条公开摘录带章节坐标；公开范围已排除 {data['meta']['excludedBooks']} 本个人导入文档及其 {data['meta']['excludedExcerpts']} 条摘录。</p>
     <p>时长口径分两处：「历史累计阅读」为公开书目单本时长之和（全部时间）；「本月累计」为微信读书月报接口的原始汇总，无法按单本剥离导入文档的当日时长。书架、在读台、摘录流与本月 TOP5 均已排除个人导入文档。访客翻页、纸条与批注仅存本机浏览器，主动提交飞书表单才会发送给站主。</p>
+    <p>摘录库共 {data['meta']['totalExcerpts']} 条，按需加载：首屏只带概览、书目与当月精选，滚到在读台或摘录流（或点开互动）时再取回全文；取回后由浏览器缓存，下次不必重下。</p>
   </details>
 </div></footer>
 <script>window.__READING_DATA__ = {payload};</script>
@@ -1261,17 +1423,79 @@ def verify_dom_ids(page: str) -> None:
        re.search(r"(?<!本月)累计 \{html\.escape\(y\['totalDuration'\]\)\}", page):
         raise RuntimeError("时长口径回归：本月读数必须带「本月累计」时间定语")
 
+    # 按需加载护栏：防止首屏重新塞回整个摘录库（历史上是 992KB 单文件）
+    m = re.search(r"window\.__READING_DATA__ = (\{.*?\});\s*</script>", page, re.S)
+    if not m:
+        raise RuntimeError("页面缺少内嵌首屏数据")
+    payload_text = m.group(1)
+    if re.search(r'"excerpts"\s*:', payload_text):
+        raise RuntimeError("首屏 payload 不得内嵌 excerpts 数组，必须走 excerptsUrl 按需加载")
+    if '"excerptsUrl"' not in payload_text:
+        raise RuntimeError("首屏 payload 缺少 excerptsUrl")
+    payload_bytes = len(payload_text.encode("utf-8"))
+    if payload_bytes > FIRST_SCREEN_BUDGET:
+        raise RuntimeError(
+            f"首屏内嵌数据 {payload_bytes} B 超过预算 {FIRST_SCREEN_BUDGET} B，请把大字段移到按需资产")
+    for token, why in [
+        ("initLazyExcerpts", "缺少摘录按需加载触发器"),
+        ("EX_COLS", "缺少摘录资产列名映射（防止数组列序漂移）"),
+        ("data-act=\"retry-excerpts\"", "缺少加载失败后的重试入口"),
+    ]:
+        if token not in script and token not in page:
+            raise RuntimeError(f"按需加载护栏缺失 {token!r}：{why}")
+
+
+def write_excerpts_asset(data: dict) -> dict:
+    """把公开摘录写成独立 JSON（列名 + 行数组），由前端按需 fetch。
+
+    不把 generatedAt 写进变化字段之外的东西，保证同一批数据重复构建产物字节一致。
+    """
+    rows = [[x["id"], x["bookId"], x["book"], x["chapter"],
+             1 if x["chapterResolved"] else 0, x["text"], x["date"]]
+            for x in data["excerpts"]]
+    asset = {
+        "v": 1,
+        "generatedAt": data["meta"]["generatedAt"],
+        "count": len(rows),
+        "cols": EXCERPTS_COLS,
+        "rows": rows,
+    }
+    EXCERPTS_OUT.parent.mkdir(parents=True, exist_ok=True)
+    EXCERPTS_OUT.write_text(
+        json.dumps(asset, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return asset
+
+
+def verify_excerpt_asset(data: dict, asset: dict) -> None:
+    """外置摘录资产的口径与隐私校验，防止出现首屏与外置两份不一致。"""
+    cols, rows = asset["cols"], asset["rows"]
+    if cols != EXCERPTS_COLS:
+        raise RuntimeError(f"摘录资产列名不一致: {cols}")
+    if asset["count"] != len(rows) or len(rows) != data["meta"]["totalExcerpts"]:
+        raise RuntimeError(
+            f"摘录资产条数不一致: count={asset['count']} rows={len(rows)} meta={data['meta']['totalExcerpts']}")
+    idx = {c: i for i, c in enumerate(cols)}
+    if any(str(r[idx["bookId"]]).startswith("CB_") for r in rows):
+        raise RuntimeError("摘录资产混入了个人导入书（CB_ 前缀），违反公开范围约束")
+    resolved = sum(int(r[idx["chapterResolved"]]) for r in rows)
+    if resolved != data["meta"]["chapterResolved"]:
+        raise RuntimeError(f"章节坐标计数不一致: asset={resolved} meta={data['meta']['chapterResolved']}")
+
 
 def main() -> None:
     data = build_payload()
     page = build_html(data)
     verify_dom_ids(page)
+    asset = write_excerpts_asset(data)
+    verify_excerpt_asset(data, asset)
     OUT.write_text(page, encoding="utf-8")
     print(json.dumps({
         "output": str(OUT),
         "bytes": OUT.stat().st_size,
         "catalog": len(data["catalog"]),
         "excerpts": len(data["excerpts"]),
+        "excerpts_asset": str(EXCERPTS_OUT),
+        "excerpts_asset_bytes": EXCERPTS_OUT.stat().st_size,
         "monthly": data["monthly"]["month"],
     }, ensure_ascii=False, indent=2))
 
