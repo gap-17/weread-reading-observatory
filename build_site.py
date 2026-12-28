@@ -1,0 +1,586 @@
+#!/usr/bin/env python3
+"""从唯一数据源 data/*.json 生成单文件静态站点 index.html（GitHub Pages 可直接托管）。
+
+所有展示数字均由本脚本从同步数据计算，禁止在模板中手填统计值。
+"""
+from __future__ import annotations
+
+import html
+import json
+import re
+from collections import Counter
+from datetime import date, timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+DATA_DIR = ROOT / "data"
+OUT = ROOT / "index.html"
+
+
+def load(name: str) -> dict:
+    return json.loads((DATA_DIR / name).read_text(encoding="utf-8"))
+
+
+def fmt_duration(seconds: float) -> str:
+    sec = int(round(seconds))
+    h, m = divmod(sec // 60, 60)
+    if h:
+        return f"{h}小时{m}分钟"
+    if m:
+        return f"{m}分钟"
+    return f"{sec}秒"
+
+
+def build_payload() -> dict:
+    books_obj = load("books.json")
+    ex_obj = load("excerpts.json")
+    monthly = load("monthly.json")
+    meta = load("sync_meta.json")
+    books = books_obj["books"]
+    albums = books_obj["albums"]
+    excerpts = ex_obj["excerpts"]
+
+    ex_count: dict[str, int] = Counter(x["bookId"] for x in excerpts)
+    total_seconds = sum(b.get("readingSeconds") or 0 for b in books)
+    total_excerpts = len(excerpts)
+
+    # 书目统一为展示记录（含有声书与文章收藏入口）
+    catalog = []
+    for b in books:
+        p = b.get("progress")
+        if p is None:
+            state = "未知"
+        elif p == 100 or b.get("finishReading") == 1:
+            state = "读完"
+        elif p == 0:
+            state = "未读"
+        else:
+            state = "在读"
+        catalog.append({
+            "id": b["bookId"],
+            "title": b["title"],
+            "author": b.get("author", ""),
+            "category": b.get("category") or "未分类",
+            "type": "电子书",
+            "progress": p,
+            "state": state,
+            "readingSeconds": b.get("readingSeconds") or 0,
+            "readingDuration": fmt_duration(b.get("readingSeconds") or 0),
+            "excerptCount": ex_count.get(b["bookId"], 0),
+            "startDate": b.get("startReadingDate") or "",
+            "finishDate": b.get("finishDate") or "",
+            "readDate": b.get("readUpdateDate") or "",
+            "link": b.get("readerLink") or "",
+            "visibility": b.get("visibility", "public"),
+        })
+    for a in albums:
+        catalog.append({
+            "id": a["albumId"],
+            "title": a["title"],
+            "author": a.get("author", ""),
+            "category": "有声书",
+            "type": "有声书",
+            "progress": None,
+            "state": "有声书",
+            "readingSeconds": 0,
+            "readingDuration": "—",
+            "excerptCount": ex_count.get(a["albumId"], 0),
+            "startDate": "",
+            "finishDate": "",
+            "readDate": a.get("lastListenDate") or "",
+            "link": "",
+            "visibility": a.get("visibility", "public"),
+        })
+    if books_obj.get("mpEntry"):
+        catalog.append({
+            "id": "mp-entry", "title": "文章收藏", "author": "", "category": "文章收藏",
+            "type": "文章收藏", "progress": None, "state": "收藏入口", "readingSeconds": 0,
+            "readingDuration": "—", "excerptCount": 0, "startDate": "", "finishDate": "",
+            "readDate": "", "link": "", "visibility": "public",
+        })
+
+    # 摘录（前端只负责筛选与渲染）
+    ex_rows = [{
+        "id": x["excerptId"],
+        "bookId": x["bookId"],
+        "book": x.get("bookTitle") or "未知书名",
+        "chapter": x.get("chapterTitle") or "章节位置未返回",
+        "chapterResolved": bool(x.get("chapterResolved")),
+        "text": x["markText"],
+        "date": x.get("createDate") or "",
+    } for x in excerpts]
+
+    # 统计派生值（前端直接展示，不做二次统计口径）
+    state_dist = Counter(c["state"] for c in catalog)
+    cat_dist = Counter(c["category"] for c in catalog if c["type"] == "电子书")
+    month_key = str(monthly["periodStart"])[:7]
+    days = []
+    start = date.fromisoformat(monthly["periodStart"])
+    year, mon = start.year, start.month
+    end_day = date.fromisoformat(monthly["generatedAt"][:10])
+    d = start
+    while d <= end_day:
+        days.append({"date": d.isoformat(), "seconds": monthly["readTimes"].get(d.isoformat(), 0)})
+        d += timedelta(days=1)
+    # 补齐到当月自然天数（未到的日子留空）
+    if mon == 12:
+        next_month = date(year + 1, 1, 1)
+    else:
+        next_month = date(year, mon + 1, 1)
+    total_days = (next_month - start).days
+    for i in range(len(days), total_days):
+        days.append({"date": (start + timedelta(days=i)).isoformat(), "seconds": None})
+
+    share = monthly.get("shareInfo") or {}
+    stats = {s["stat"]: s["counts"] for s in monthly.get("readStat", [])}
+    top_books = [{
+        "title": x["title"], "author": x.get("author", ""),
+        "duration": x.get("duration") or fmt_duration(x["readTime"]),
+        "seconds": x["readTime"],
+    } for x in monthly.get("readLongest", [])[:5]]
+
+    # 本月摘录精选：按当月日期取前若干条，优先来自本月读得最久的书
+    month_ex = [x for x in ex_rows if x["date"].startswith(month_key)]
+    top_titles = {x["title"] for x in top_books}
+    featured = sorted(month_ex, key=lambda x: (x["book"] in top_titles, x["date"]), reverse=True)[:6]
+
+    return {
+        "meta": {
+            "generatedAt": meta["finishedAt"][:16].replace("T", " "),
+            "shelfTotal": books_obj["total"],
+            "totalDuration": fmt_duration(total_seconds),
+            "totalSeconds": int(total_seconds),
+            "totalExcerpts": total_excerpts,
+            "chapterResolved": sum(1 for x in excerpts if x["chapterResolved"]),
+            "monthKey": month_key,
+        },
+        "catalog": catalog,
+        "excerpts": ex_rows,
+        "stateDist": dict(state_dist),
+        "categoryDist": cat_dist.most_common(14),
+        "monthly": {
+            "month": month_key,
+            "totalDuration": monthly["totalDuration"],
+            "totalReadTime": monthly["totalReadTime"],
+            "dayAverageDuration": monthly["dayAverageDuration"],
+            "comparePercent": round(monthly["comparePercent"], 1),
+            "readDays": monthly["readDays"],
+            "readBooks": stats.get("读过", ""),
+            "finishedBooks": stats.get("读完", ""),
+            "notesCount": share.get("notesCount", 0),
+            "wordCount": share.get("readingWordCount", 0),
+            "preferCategoryWord": monthly.get("preferCategoryWord", ""),
+            "preferCategory": [
+                {"title": c["categoryTitle"], "duration": c["duration"],
+                 "seconds": c["readingTime"], "count": c["readingCount"]}
+                for c in monthly.get("preferCategory", []) if c.get("readingTime", 0) > 0
+            ],
+            "days": days,
+            "topBooks": top_books,
+            "featuredExcerpts": featured,
+        },
+    }
+
+
+CSS = r"""
+:root{
+  --paper:#f7f5f0; --paper-2:#fbfaf7; --ink:#201e1a; --ink-soft:#5c574e;
+  --ink-faint:#8d877c; --line:rgba(32,30,26,.16); --line-strong:rgba(32,30,26,.34);
+  --accent:#8f3b2e; --accent-soft:rgba(143,59,46,.09);
+  --serif:"Songti SC","Noto Serif SC","Source Han Serif SC",Georgia,serif;
+  --sans:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);
+  font-size:14px;line-height:1.7;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none;border-bottom:.5px solid var(--line-strong);transition:color .2s,border-color .2s}
+a:hover{color:var(--accent);border-color:var(--accent)}
+.wrap{max-width:1120px;margin:0 auto;padding:0 34px}
+header{position:sticky;top:0;z-index:20;background:rgba(247,245,240,.92);
+  backdrop-filter:blur(10px);border-bottom:.5px solid var(--line)}
+.head-in{display:flex;align-items:center;justify-content:space-between;height:64px}
+.brand{font-family:var(--serif);font-size:18px;letter-spacing:.06em;font-weight:600}
+.brand small{display:block;font-family:var(--mono);font-size:10px;color:var(--ink-faint);letter-spacing:.12em;font-weight:400}
+nav{display:flex;gap:26px;font-size:13px}
+nav a{border:0;padding:6px 0;color:var(--ink-soft)}
+nav a.active,nav a:hover{color:var(--ink);border-bottom:1px solid var(--accent)}
+section{padding:64px 0;border-bottom:.5px solid var(--line)}
+section:last-of-type{border-bottom:0}
+.eyebrow{font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--ink-faint);text-transform:uppercase}
+h1{font-family:var(--serif);font-size:44px;line-height:1.28;letter-spacing:.02em;font-weight:600;margin:18px 0 12px}
+h2{font-family:var(--serif);font-size:26px;font-weight:600;margin:10px 0 6px;letter-spacing:.03em}
+h3{font-family:var(--serif);font-size:17px;font-weight:600;margin:0 0 6px}
+.lead{color:var(--ink-soft);max-width:660px;margin:0 0 34px}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.rule{height:.5px;background:var(--line);margin:34px 0}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:0;border-top:.5px solid var(--line-strong);border-bottom:.5px solid var(--line-strong)}
+.metric{padding:22px 20px 20px 0;border-right:.5px solid var(--line)}
+.metric:last-child{border-right:0}
+.metric .k{font-size:11px;color:var(--ink-faint);letter-spacing:.08em}
+.metric .v{font-family:var(--mono);font-size:30px;letter-spacing:-.02em;margin:6px 0 2px}
+.metric .u{font-size:11px;color:var(--ink-soft)}
+.panel-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:18px}
+.panel-head .note{font-size:11px;color:var(--ink-faint);font-family:var(--mono)}
+.grid-2{display:grid;grid-template-columns:1.35fr 1fr;gap:48px}
+.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+.cal-h{font-family:var(--mono);font-size:10px;color:var(--ink-faint);text-align:center;padding-bottom:4px}
+.cal-cell{aspect-ratio:1;min-height:38px;border:.5px solid var(--line);display:flex;
+  flex-direction:column;justify-content:space-between;padding:4px 5px;background:var(--paper-2)}
+.cal-cell.blank{border:0;background:transparent}
+.cal-cell .d{font-family:var(--mono);font-size:10px;color:var(--ink-faint)}
+.cal-cell .m{font-family:var(--mono);font-size:9px;color:var(--ink-faint)}
+.l0{background:var(--paper-2)}.l1{background:#eae5d9}.l2{background:#d9cfbb}.l3{background:#c6b394}.l4{background:var(--accent);color:#fff}
+.l4 .d,.l4 .m{color:rgba(255,255,255,.85)}
+.legend{display:flex;gap:14px;align-items:center;margin-top:12px;font-family:var(--mono);font-size:10px;color:var(--ink-faint)}
+.legend i{display:inline-block;width:10px;height:10px;border:.5px solid var(--line);margin-right:4px;vertical-align:-1px}
+.bar-row{margin-bottom:16px}
+.bar-top{display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px}
+.bar-top .r{font-family:var(--mono);color:var(--ink-soft);font-size:11px}
+.bar-track{height:5px;background:rgba(32,30,26,.07);position:relative}
+.bar-fill{height:100%;background:var(--ink);position:relative}
+.bar-fill.accent{background:var(--accent)}
+.ticks{display:flex;gap:3px;align-items:center}
+.tick{width:7px;height:12px;border:.5px solid var(--line-strong);background:transparent}
+.tick.on{background:var(--ink)}
+.tick.on.high{background:var(--accent)}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:22px 0 26px;
+  border-top:.5px solid var(--line);border-bottom:.5px solid var(--line);padding:14px 0}
+input,select{background:var(--paper-2);border:.5px solid var(--line-strong);color:var(--ink);
+  padding:7px 10px;font-family:var(--sans);font-size:12px;outline:none;border-radius:0}
+input:focus,select:focus{border-color:var(--accent)}
+input[type=search]{min-width:210px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line)}
+.card{background:var(--paper-2);padding:18px 18px 16px;min-height:158px;display:flex;flex-direction:column}
+.card .top{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--ink-faint);margin-bottom:8px}
+.card .title{font-family:var(--serif);font-size:15px;line-height:1.45;margin-bottom:4px}
+.card .meta{font-size:11px;color:var(--ink-soft);margin-bottom:12px}
+.card .foot{margin-top:auto;display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:10px;color:var(--ink-faint)}
+.excerpts{display:grid;grid-template-columns:repeat(2,1fr);gap:26px 40px}
+.excerpt{padding:20px 0 0;border-top:.5px solid var(--line-strong)}
+.excerpt .coord{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--ink-faint);margin-bottom:12px}
+.excerpt blockquote{margin:0 0 16px;font-family:var(--serif);font-size:16px;line-height:1.95;letter-spacing:.01em}
+.excerpt .src{font-size:11px;color:var(--ink-soft);margin-bottom:14px}
+.visitor-line{border-top:.5px dashed var(--line-strong);padding-top:8px;font-size:11px;color:var(--ink-faint);
+  display:flex;justify-content:space-between;gap:10px}
+.visitor-line textarea{flex:1;background:transparent;border:0;resize:vertical;min-height:26px;font-size:11px;
+  font-family:var(--sans);color:var(--ink);outline:none;padding:0}
+.btn{background:transparent;border:.5px solid var(--line-strong);color:var(--ink);padding:9px 18px;
+  font-size:12px;cursor:pointer;font-family:var(--sans);transition:all .2s}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.center{text-align:center;margin-top:28px}
+.monthly-layout{display:grid;grid-template-columns:1fr 1fr;gap:48px}
+.top-list{list-style:none;padding:0;margin:0}
+.top-list li{display:flex;justify-content:space-between;padding:9px 0;border-bottom:.5px solid var(--line);font-size:13px}
+.top-list .n{font-family:var(--mono);font-size:11px;color:var(--ink-soft)}
+.note-box{background:var(--accent-soft);border-left:2px solid var(--accent);padding:20px 22px;margin:26px 0}
+.note-box .eyebrow{color:var(--accent)}
+.note-box p{font-family:var(--serif);font-size:15px;line-height:2;margin:10px 0 0}
+.blank-area{border:.5px solid var(--line);background:var(--paper-2);padding:18px 20px;margin-top:18px}
+.blank-area textarea{width:100%;min-height:90px;background:transparent;border:0;resize:vertical;
+  font-family:var(--serif);font-size:14px;line-height:1.9;color:var(--ink);outline:none}
+.blank-area .save{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-family:var(--mono);font-size:10px;color:var(--ink-faint)}
+footer{padding:40px 0 60px;font-family:var(--mono);font-size:10px;color:var(--ink-faint);letter-spacing:.06em}
+.empty{padding:40px;text-align:center;color:var(--ink-faint);font-family:var(--serif)}
+@media(max-width:900px){.wrap{padding:0 20px}.grid-2,.monthly-layout{grid-template-columns:1fr;gap:32px}
+  .cards{grid-template-columns:repeat(2,1fr)}.excerpts{grid-template-columns:1fr}
+  .metrics{grid-template-columns:repeat(2,1fr)}.metric:nth-child(2){border-right:0}
+  h1{font-size:32px}nav{gap:14px;font-size:12px}}
+@media(max-width:560px){.cards{grid-template-columns:1fr}.head-in{height:auto;padding:12px 0;flex-direction:column;align-items:flex-start;gap:10px}}
+"""
+
+
+JS = r"""
+const D = window.__READING_DATA__;
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtMin = (sec) => {
+  if (sec == null) return '—';
+  const m = Math.round(sec/60);
+  return m >= 60 ? `${Math.floor(m/60)}h${m%60}m` : `${m}m`;
+};
+
+/* ---------- 观测台 ---------- */
+function renderDashboard(){
+  const M = D.meta, Y = D.monthly;
+  $('#m-shelf').textContent = M.shelfTotal;
+  $('#m-duration').textContent = M.totalDuration;
+  $('#m-days').textContent = Y.readDays;
+  $('#m-excerpts').textContent = M.totalExcerpts;
+  $('#m-sub').textContent = `截至 ${M.generatedAt} · ${M.chapterResolved}/${M.totalExcerpts} 条摘录带章节坐标 · 全部数字来自微信读书接口`;
+
+  // 日历矩阵
+  const first = Y.days[0].date;
+  const [y,mo] = first.split('-').map(Number);
+  const offset = new Date(y, mo-1, 1).getDay(); // 周日起
+  const heads = ['日','一','二','三','四','五','六'];
+  let cal = heads.map(h=>`<div class="cal-h">${h}</div>`).join('');
+  for(let i=0;i<offset;i++) cal += '<div class="cal-blank"></div>';
+  for(const d of Y.days){
+    const s = d.seconds;
+    let lv = 'l0';
+    if (s === null) lv = '';
+    else if (s === 0) lv = 'l0';
+    else if (s < 600) lv = 'l1';
+    else if (s < 1800) lv = 'l2';
+    else if (s < 3600) lv = 'l3';
+    else lv = 'l4';
+    cal += `<div class="cal-cell ${lv}" title="${d.date} ${s===null?'未到':fmtMin(s)}"><span class="d">${Number(d.date.slice(8))}</span><span class="m">${s>0?fmtMin(s):''}</span></div>`;
+  }
+  $('#calendar').innerHTML = cal;
+
+  // 本月分类占比
+  const total = Y.totalReadTime || 1;
+  $('#cat-bars').innerHTML = Y.preferCategory.map(c=>`
+    <div class="bar-row"><div class="bar-top"><span>${esc(c.title)} <span style="color:var(--ink-faint)">· ${c.count}本</span></span>
+    <span class="r">${esc(c.duration)} · ${(c.seconds/total*100).toFixed(1)}%</span></div>
+    <div class="bar-track"><div class="bar-fill ${c.title==='文学'?'accent':''}" style="width:${(c.seconds/total*100).toFixed(1)}%"></div></div></div>`).join('');
+
+  // 书架进度分布
+  const sd = D.stateDist, sc = D.catalog.length;
+  const states = ['读完','在读','未读','有声书','收藏入口','未知'];
+  $('#state-bars').innerHTML = states.filter(k=>sd[k]).map(k=>`
+    <div class="bar-row"><div class="bar-top"><span>${k}</span><span class="r">${sd[k]} 条 · ${(sd[k]/sc*100).toFixed(1)}%</span></div>
+    <div class="bar-track"><div class="bar-fill" style="width:${(sd[k]/sc*100).toFixed(1)}%"></div></div></div>`).join('');
+
+  // TOP5
+  $('#top-books').innerHTML = Y.topBooks.map((b,i)=>`
+    <li><span>${String(i+1).padStart(2,'0')} &nbsp;${esc(b.title)}</span><span class="n">${esc(b.duration)}</span></li>`).join('');
+  $('#month-hero').innerHTML = `${esc(Y.month)} · 有效阅读 ${Y.readDays} 天 · 累计 ${esc(Y.totalDuration)} · 日均 ${esc(Y.dayAverageDuration)} · 环比 ${Y.comparePercent>0?'+':''}${Y.comparePercent}%`;
+}
+
+/* ---------- 书架索引卡 ---------- */
+let shelfState = {q:'', cat:'', st:'', sort:'date'};
+function renderShelf(){
+  const cats = [...new Set(D.catalog.map(b=>b.category))].sort();
+  const catSel = $('#f-cat');
+  if(catSel.options.length <= 1) cats.forEach(c=>catSel.add(new Option(c,c)));
+  const rows = D.catalog.filter(b=>{
+    if(shelfState.q && !(b.title+b.author+b.category).toLowerCase().includes(shelfState.q)) return false;
+    if(shelfState.cat && b.category !== shelfState.cat) return false;
+    if(shelfState.st && b.state !== shelfState.st) return false;
+    return true;
+  }).sort((a,b)=>{
+    if(shelfState.sort==='progress') return (b.progress??-1)-(a.progress??-1);
+    if(shelfState.sort==='excerpts') return b.excerptCount-a.excerptCount;
+    if(shelfState.sort==='title') return a.title.localeCompare(b.title,'zh');
+    return (b.readDate||'').localeCompare(a.readDate||'');
+  });
+  $('#shelf-count').textContent = `${rows.length} / ${D.catalog.length} 条`;
+  $('#shelf').innerHTML = rows.length ? rows.map((b,i)=>{
+    let ticks = '';
+    if(b.progress !== null){
+      const on = Math.round(b.progress/10);
+      for(let k=0;k<10;k++) ticks += `<span class="tick ${k<on?'on':''} ${b.progress===100?'high':''}"></span>`;
+    } else ticks = '<span style="font-size:10px">—</span>';
+    const title = b.link ? `<a href="${esc(b.link)}" target="_blank" rel="noopener">${esc(b.title)}</a>` : esc(b.title);
+    return `<article class="card"><div class="top"><span>NO.${String(i+1).padStart(3,'0')}</span><span>${esc(b.type)}${b.visibility==='public'?'':' · 私密'}</span></div>
+      <div class="title">${title}</div><div class="meta">${esc(b.author||'—')} · ${esc(b.category)}</div>
+      <div class="foot"><div class="ticks">${ticks}</div><span>${b.progress!==null?b.progress+'%':''} ${b.excerptCount?('· '+b.excerptCount+'摘'):''}</span></div>
+      <div class="foot" style="margin-top:8px"><span>${esc(b.readDate||'')}</span><span>${esc(b.readingDuration)}</span></div></article>`;
+  }).join('') : '<div class="empty">没有匹配的条目</div>';
+}
+
+/* ---------- 摘录流 ---------- */
+let exState = {q:'', book:'', year:'', shown: 24};
+function renderExcerpts(){
+  const books = [...new Set(D.excerpts.map(x=>x.book))].sort();
+  const bSel = $('#e-book');
+  if(bSel.options.length <= 1) books.forEach(b=>bSel.add(new Option(b,b)));
+  const years = [...new Set(D.excerpts.map(x=>x.date.slice(0,4)).filter(Boolean))].sort().reverse();
+  const ySel = $('#e-year');
+  if(ySel.options.length <= 1) years.forEach(y=>ySel.add(new Option(y,y)));
+  const rows = D.excerpts.filter(x=>{
+    if(exState.q && !x.text.toLowerCase().includes(exState.q) && !x.book.toLowerCase().includes(exState.q)) return false;
+    if(exState.book && x.book !== exState.book) return false;
+    if(exState.year && !x.date.startsWith(exState.year)) return false;
+    return true;
+  });
+  $('#e-count').textContent = `显示 ${Math.min(exState.shown, rows.length)} / ${rows.length} 条`;
+  $('#excerpts').innerHTML = rows.length ? rows.slice(0,exState.shown).map(x=>`
+    <article class="excerpt"><div class="coord"><span>${esc(x.date||'日期未返回')}</span><span>${esc(x.chapter)}</span></div>
+      <blockquote>${esc(x.text)}</blockquote>
+      <div class="src">——《${esc(x.book)}》</div>
+      <div class="visitor-line"><span>读到这里，你想起什么</span><textarea data-note="${esc(x.id)}" placeholder="留一行自己的批注（仅保存在本机浏览器）"></textarea></div>
+    </article>`).join('') : '<div class="empty">没有匹配的摘录</div>';
+  $('#e-more').style.display = rows.length > exState.shown ? '' : 'none';
+  restoreNotes('#excerpts');
+}
+
+/* ---------- 月度专栏 ---------- */
+function renderMonthly(){
+  const Y = D.monthly;
+  const share = Y.preferCategory.reduce((a,b)=>a+b.seconds,0);
+  const topCats = Y.preferCategory.slice(0,3).map(c=>c.title).join('、');
+  const longest = Y.topBooks[0] ? Y.topBooks[0].title : '';
+  const obs = `这个月的阅读几乎是一场关于${topCats}的连续散步：${esc(Y.readBooks)}、${esc(Y.finishedBooks)}，有效阅读 ${Y.readDays} 天，累计 ${esc(Y.totalDuration)}，日均 ${esc(Y.dayAverageDuration)}，比上一期多了 ${Y.comparePercent}%。投入最久的是《${esc(longest)}》，书架上「读完」的条目仍是少数——许多书停在半途，像未拆完的信。数字能说明节奏，却解释不了为什么在某个夜晚读得格外久；这一部分，留给写下批注的人自己补全。`;
+  $('#month-observation').innerHTML = `<p>${obs}</p>`;
+  $('#month-featured').innerHTML = Y.featuredExcerpts.map(x=>`
+    <article class="excerpt"><div class="coord"><span>${esc(x.date)}</span><span>${esc(x.chapter)}</span></div>
+      <blockquote>${esc(x.text)}</blockquote><div class="src">——《${esc(x.book)}》</div></article>`).join('');
+}
+
+/* ---------- 访客批注 localStorage ---------- */
+function restoreNotes(scope){
+  document.querySelectorAll(`${scope} textarea[data-note]`).forEach(t=>{
+    t.value = localStorage.getItem('weread-visitor-' + t.dataset.note) || '';
+  });
+}
+document.addEventListener('input', e=>{
+  if(e.target.matches('textarea[data-note]')) localStorage.setItem('weread-visitor-'+e.target.dataset.note, e.target.value);
+  if(e.target.id === 'my-reading') localStorage.setItem('weread-monthly-'+D.monthly.month, e.target.value);
+});
+
+/* ---------- 事件绑定 ---------- */
+$('#f-q').addEventListener('input', e=>{ shelfState.q=e.target.value.toLowerCase(); renderShelf(); });
+$('#f-cat').addEventListener('change', e=>{ shelfState.cat=e.target.value; renderShelf(); });
+$('#f-st').addEventListener('change', e=>{ shelfState.st=e.target.value; renderShelf(); });
+$('#f-sort').addEventListener('change', e=>{ shelfState.sort=e.target.value; renderShelf(); });
+$('#e-q').addEventListener('input', e=>{ exState.q=e.target.value.toLowerCase(); exState.shown=24; renderExcerpts(); });
+$('#e-book').addEventListener('change', e=>{ exState.book=e.target.value; exState.shown=24; renderExcerpts(); });
+$('#e-year').addEventListener('change', e=>{ exState.year=e.target.value; exState.shown=24; renderExcerpts(); });
+$('#e-more').addEventListener('click', ()=>{ exState.shown += 24; renderExcerpts(); });
+const myBox = $('#my-reading');
+myBox.value = localStorage.getItem('weread-monthly-'+D.monthly.month) || '';
+
+renderDashboard(); renderShelf(); renderExcerpts(); renderMonthly();
+"""
+
+
+def build_html(data: dict) -> str:
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    y = data["monthly"]
+    cmp_sign = "+" if y["comparePercent"] > 0 else ""
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>沉安的阅读记录 · 观测台</title>
+<meta name="description" content="从微信读书同步的阅读数据看板、书目索引与摘录流">
+<style>{CSS}</style>
+</head>
+<body>
+<header><div class="wrap head-in">
+  <div class="brand">沉安的阅读记录<small>WEREAD · OBSERVATORY / {html.escape(y['month'])}</small></div>
+  <nav>
+    <a href="#dashboard">观测台</a><a href="#shelf-view">书架索引</a>
+    <a href="#excerpt-view">摘录流</a><a href="#monthly-view">月度专栏</a><a href="#graph-view">图谱联动</a>
+  </nav>
+</div></header>
+
+<main class="wrap">
+<section id="dashboard">
+  <div class="eyebrow">01 / OBSERVATORY · 数据看板</div>
+  <h1>读过的痕迹，<br>留给自己，也留给来访者。</h1>
+  <p class="lead" id="m-sub"></p>
+  <div class="metrics">
+    <div class="metric"><div class="k">书架条目</div><div class="v" id="m-shelf"></div><div class="u">电子书 · 有声书 · 收藏</div></div>
+    <div class="metric"><div class="k">累计阅读</div><div class="v" id="m-duration"></div><div class="u">全部书目累计时长</div></div>
+    <div class="metric"><div class="k">本月有效天数</div><div class="v" id="m-days"></div><div class="u">{html.escape(y['month'])} · 日均 {html.escape(y['dayAverageDuration'])}</div></div>
+    <div class="metric"><div class="k">摘录总数</div><div class="v" id="m-excerpts"></div><div class="u">原文 · 章节坐标 · 日期</div></div>
+  </div>
+  <div class="rule"></div>
+  <div class="grid-2">
+    <div>
+      <div class="panel-head"><h3>{html.escape(y['month'])} 阅读节奏</h3><span class="note" id="month-hero"></span></div>
+      <div class="calendar" id="calendar"></div>
+      <div class="legend"><span>时长</span><span><i class="l0"></i>0</span><span><i class="l1"></i>&lt;10m</span><span><i class="l2"></i>&lt;30m</span><span><i class="l3"></i>&lt;60m</span><span><i class="l4"></i>≥60m</span></div>
+    </div>
+    <div>
+      <div class="panel-head"><h3>本月时长分布</h3><span class="note">{html.escape(y['preferCategoryWord'])}</span></div>
+      <div id="cat-bars"></div>
+      <div class="panel-head" style="margin-top:30px"><h3>本月读得最久</h3><span class="note">TOP 5</span></div>
+      <ul class="top-list" id="top-books"></ul>
+    </div>
+  </div>
+</section>
+
+<section id="shelf-view">
+  <div class="eyebrow">02 / INDEX CARDS · 书目索引卡</div>
+  <h2>书架</h2>
+  <p class="lead">按分类、阅读状态、摘录数检索；每张卡的十格刻度对应进度百分比，数字全部来自同步接口。</p>
+  <div class="toolbar">
+    <input type="search" id="f-q" placeholder="搜书名 / 作者 / 分类">
+    <select id="f-cat"><option value="">全部分类</option></select>
+    <select id="f-st"><option value="">全部状态</option><option>读完</option><option>在读</option><option>未读</option><option>有声书</option><option>收藏入口</option><option>未知</option></select>
+    <select id="f-sort"><option value="date">按最近阅读</option><option value="progress">按进度</option><option value="excerpts">按摘录数</option><option value="title">按书名</option></select>
+    <span class="num" style="margin-left:auto;font-size:11px;color:var(--ink-faint)" id="shelf-count"></span>
+  </div>
+  <div class="cards" id="shelf"></div>
+</section>
+
+<section id="excerpt-view">
+  <div class="eyebrow">03 / MANUSCRIPT · 摘录流</div>
+  <h2>划线与坐标</h2>
+  <p class="lead">只保留原文、章节位置与日期，不替你解释。每张卡片下方那道虚线，是留给来访者的批注位——批注只保存在本机浏览器，不上传。</p>
+  <div class="toolbar">
+    <input type="search" id="e-q" placeholder="搜摘录原文 / 书名">
+    <select id="e-book"><option value="">全部书目</option></select>
+    <select id="e-year"><option value="">全部年份</option></select>
+    <span class="num" style="margin-left:auto;font-size:11px;color:var(--ink-faint)" id="e-count"></span>
+  </div>
+  <div class="excerpts" id="excerpts"></div>
+  <div class="center"><button class="btn" id="e-more">继续展开</button></div>
+</section>
+
+<section id="monthly-view">
+  <div class="eyebrow">04 / MONTHLY COLUMN · {html.escape(y['month'])}</div>
+  <h2>当月阅读情况与分析</h2>
+  <p class="lead">统计数字与摘录精选来自当月接口；主题观察由助手起草、待作者审定，网站不替读者下结论。</p>
+  <div class="monthly-layout">
+    <div>
+      <div class="panel-head"><h3>本月读数</h3><span class="note">{html.escape(y['month'])}</span></div>
+      <ul class="top-list">
+        <li><span>有效阅读</span><span class="n">{y['readDays']} 天 · 累计 {html.escape(y['totalDuration'])}</span></li>
+        <li><span>日均时长</span><span class="n">{html.escape(y['dayAverageDuration'])} · 环比 {cmp_sign}{y['comparePercent']}%</span></li>
+        <li><span>读过 / 读完</span><span class="n">{html.escape(y['readBooks'])} / {html.escape(y['finishedBooks'])}</span></li>
+        <li><span>新增笔记</span><span class="n">{y['notesCount']} 条</span></li>
+        <li><span>阅读字数</span><span class="n">{y['wordCount']:,} 字</span></li>
+        <li><span>偏好分类</span><span class="n">{html.escape(y['preferCategoryWord'])}</span></li>
+      </ul>
+      <div class="note-box"><div class="eyebrow">主题观察 · AI 初稿 / 待作者审定</div><div id="month-observation"></div></div>
+      <div class="blank-area"><div class="eyebrow" style="margin-bottom:8px">你的读法 · 留给来访者</div>
+        <textarea id="my-reading" placeholder="这一个月，哪一句与你相遇？"></textarea>
+        <div class="save"><span>自动保存在本机浏览器</span><span>接受美学 · 阐释权交还读者</span></div></div>
+    </div>
+    <div>
+      <div class="panel-head"><h3>当月摘录精选</h3><span class="note">FROM {html.escape(y['month'])}</span></div>
+      <div id="month-featured"></div>
+    </div>
+  </div>
+</section>
+
+<section id="graph-view">
+  <div class="eyebrow">05 / KNOWLEDGE GRAPH · 图谱联动</div>
+  <h2>从阅读到基础知识图谱</h2>
+  <p class="lead">书单与摘录表已预留「主题标签 / 有效资产」字段，待与「01 AI时代的基础知识图谱学习」确定标签体系后，把可复用的概念、观点与方法挂接到对应节点。此处不预填未经整理的标签。</p>
+  <div class="metrics" style="grid-template-columns:repeat(3,1fr)">
+    <div class="metric"><div class="k">可联动书目</div><div class="v">{data['meta']['shelfTotal']}</div><div class="u">来自书单台账</div></div>
+    <div class="metric"><div class="k">可联动摘录</div><div class="v">{data['meta']['totalExcerpts']}</div><div class="u">来自摘录库</div></div>
+    <div class="metric"><div class="k">标签体系</div><div class="v">待建</div><div class="u">飞书底座字段已就绪</div></div>
+  </div>
+</section>
+</main>
+<footer><div class="wrap">沉安的阅读记录 · 唯一数据源来自微信读书同步 · 生成时间 {html.escape(data['meta']['generatedAt'])} · 全部条目按作者设定公开</div></footer>
+<script>window.__READING_DATA__ = {payload};</script>
+<script>{JS}</script>
+</body>
+</html>
+"""
+
+
+def main() -> None:
+    data = build_payload()
+    OUT.write_text(build_html(data), encoding="utf-8")
+    print(json.dumps({
+        "output": str(OUT),
+        "bytes": OUT.stat().st_size,
+        "catalog": len(data["catalog"]),
+        "excerpts": len(data["excerpts"]),
+        "monthly": data["monthly"]["month"],
+    }, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
