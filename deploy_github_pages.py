@@ -60,8 +60,11 @@ def main() -> None:
     # 不使用 base_tree：全量替换树，保证远端文件集与本地 git ls-files 严格一致
     tree = gh_api(f"repos/{REPO}/git/trees", "POST", {"tree": tree_items})
 
+    local_msg = subprocess.check_output(
+        ["git", "log", "-1", "--pretty=%s"], text=True, encoding="utf-8", cwd=str(ROOT)
+    ).strip()
     commit_payload = {
-        "message": "Sync reading observatory site and data",
+        "message": local_msg or "Sync reading observatory site and data",
         "tree": tree["sha"],
     }
     if parent_sha:
