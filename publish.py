@@ -32,7 +32,7 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-FORBIDDEN_PREFIXES = ("data/_", ".workbuddy/", "data/feishu_base.json")
+FORBIDDEN_PREFIXES = ("data/", ".workbuddy/")
 
 
 def guard_tracked_files() -> None:

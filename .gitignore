@@ -1,5 +1,4 @@
 __pycache__/
 *.pyc
-data/_*
+data/
 .workbuddy/
-data/feishu_base.json
